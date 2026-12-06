@@ -176,7 +176,7 @@ export function analyze({ source }) {
         const out = tail.match(
           /^->\s*(\w+)\s*<\s*(\w+)\s*>\s*(?:!\s*(.+?)\s*)?emits\s+(\w+)$/,
         );
-        if (!input || !out) {
+        if (!input || !out || !/^\s*\w+(?:\s*\|\s*\w+)*\s*$/.test(input[3])) {
           invalid();
           continue;
         }
@@ -257,8 +257,13 @@ export function analyze({ source }) {
       d.initial = body.match(/\binitial\s+(\w+)/)?.[1];
       d.states = words(body.match(/\bstates\s*\[([^\]]*)\]/)?.[1] ?? "");
       d.edges = [];
+      if (new Set(d.states).size !== d.states.length)
+        err(d, 1006, "Duplicate state in " + name);
       const transitions = body.match(/\btransitions\s*\{([^}]*)\}/)?.[1];
       if (
+        !/^\s*initial\s+\w+\s*;?\s*states\s*\[\s*\w+(?:\s*,\s*\w+)*\s*,?\s*\]\s*;?\s*transitions\s*\{[^}]*\}\s*;?\s*$/.test(
+          body,
+        ) ||
         !d.initial ||
         !d.states.includes(d.initial) ||
         transitions === undefined
@@ -311,6 +316,7 @@ export function analyze({ source }) {
     const brand = ids.has(id)
       ? ""
       : "export schema " + id + " = brand string; ";
+    if (ids.has(id)) err(d, 1006, "Reused identity brand " + id);
     ids.add(id);
     const m = machine(lifecycle);
     if (lifecycle && !m) err(d, 1007, "Unknown lifecycle " + lifecycle);
@@ -320,12 +326,18 @@ export function analyze({ source }) {
     }
     // Keep the status field in the common schema as a string. Narrow it
     // using the tagged data union at the public type boundary.
-    const status = source.slice(d.open, d.end).match(/\bstatus\s*:\s*(\w+)/);
-    if (!status) {
+    const status = tt.findIndex(
+      (x) =>
+        x.start > d.open &&
+        x.start < d.end &&
+        x.depth === 1 &&
+        x.text === "status",
+    );
+    if (status < 0) {
       err(d, 1008, "Invalid status");
       continue;
     }
-    const pos = d.open + status.index + status[0].length - lifecycle.length;
+    const pos = tt[status + 2].start;
     edit(pos, pos + lifecycle.length, "string");
     edit(d.start, d.open, brand + "export schema " + name + "Fields ");
     for (const v of variants)
@@ -354,6 +366,12 @@ export function analyze({ source }) {
         name +
         "Variants, {_tag:S}>, '_tag'> : never",
     );
+  }
+  const inverseNames = new Set();
+  for (const d of of("link").filter((d) => d.inverse)) {
+    const key = d.target + "." + d.inverse;
+    if (inverseNames.has(key)) err(d, 1006, "Duplicate inverse " + key);
+    inverseNames.add(key);
   }
   for (const d of of("link"))
     for (const n of [d.source, d.target])

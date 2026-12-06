@@ -69,6 +69,47 @@ function compile(modules) {
       },
     );
     if (output) console.error(output.trimEnd());
+    // Preserve Vibe's full diagnostic, then summarize a proven mismatch at
+    // the first argument of a direct action call.
+    for (const match of output.matchAll(
+      /^(.+?\.onto)\((\d+),(\d+)\): error TS2345: (.*)$/gm,
+    )) {
+      const [, file, line, column, message] = match;
+      const m = modules.find(
+        (m) => path.resolve(m.file) === path.resolve(file),
+      );
+      if (!m) continue;
+      const prefix = read(m.file)
+        .split("\n")
+        [+line - 1]?.slice(0, +column - 1);
+      const call = prefix?.match(/(\w+)\(\s*$/)?.[1];
+      const action = m.graph.find(
+        (d) => d.kind === "action" && d.name === call,
+      );
+      const got = message.match(/readonly status: "(\w+)"/)?.[1];
+      if (
+        action &&
+        got &&
+        !action.from.includes(got) &&
+        message.includes('readonly status: "' + action.from[0] + '"')
+      )
+        console.error(
+          file +
+            "(" +
+            line +
+            "," +
+            column +
+            "): Expected " +
+            action.entity +
+            "<" +
+            action.from.join(" | ") +
+            ">, got " +
+            action.entity +
+            "<" +
+            got +
+            ">",
+        );
+    }
     if (r.status !== 0) throw Error("Vibe " + cmd + " failed");
     if (cmd === "build")
       for (const { file, graph } of modules) {

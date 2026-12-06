@@ -33,6 +33,7 @@ test("exact line, not a graph diagnostic: shipOrder(draftOrder)", () => {
   assert.equal(r.status, 1);
   assert.ok(r.stderr.includes(file + "(" + line + ","));
   assert.match(r.stderr, /TS2345/);
+  assert.ok(r.stderr.includes("Expected Order<Paid>, got Order<Draft>"));
   assert.match(r.stderr, /Draft/);
   assert.match(r.stderr, /Paid/);
   assert.ok(!fs.existsSync(file + ".vibe"));
@@ -81,4 +82,33 @@ test("graph, explain, and multistep reachability agree", () => {
     /via shipOrder/,
   );
   assert.equal(cli("can", f, "Order", "Shipped", "Draft").status, 1);
+});
+test("ambiguous links and malformed cardinalities fail before code generation", () => {
+  const objects = "object A { id: AId }\nobject B { id: BId }\n";
+  const link = 'link owns: A -> B (cardinality oneToMany; inverse "owner")';
+  const errors = (source) =>
+    lower({ fileName: "bad.onto", source: objects + source }).diagnostics.map(
+      (d) => d.code,
+    );
+  assert.deepEqual(errors(link + "\n" + link.replace("owns", "keeps")), [
+    "ON1006",
+  ]);
+  assert.deepEqual(errors(link.replace("oneToMany", "some")), ["ON1008"]);
+});
+test("status in comments does not change the generated schema", () => {
+  const source =
+    "object Box { id: BoxId; /* status: Wrong */ status: Phase }\nlifecycle Phase {initial A;states [A]; transitions {}}";
+  const r = lower({ source, fileName: "x.onto" });
+  assert.match(r.code, /Wrong \*\/ status: string/);
+});
+test("check never overwrites an existing sidecar", () => {
+  const file = "test/fixtures/draft.onto",
+    sidecar = file + ".vibe";
+  fs.writeFileSync(sidecar, "user content", { flag: "wx" });
+  try {
+    assert.equal(cli("check", file).status, 1);
+    assert.equal(read(sidecar), "user content");
+  } finally {
+    fs.unlinkSync(sidecar);
+  }
 });
