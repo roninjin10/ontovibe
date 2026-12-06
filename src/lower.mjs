@@ -1,0 +1,501 @@
+import ts from "typescript";
+const K = ts.SyntaxKind;
+const words = (s) => s.match(/[A-Za-z_$][\w$]*/g) ?? [];
+const forms = /^(object|shape|link|lifecycle|action|derive|event)$/;
+
+// Scan only declaration boundaries. Strings, template spans, comments and
+// regular expressions must never introduce a form or close its body.
+function tokens(source) {
+  const scan = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    true,
+    ts.LanguageVariant.Standard,
+    source,
+  );
+  const out = [],
+    stack = [],
+    templates = [];
+  for (let k = scan.scan(); k !== K.EndOfFileToken; k = scan.scan()) {
+    if (
+      k === K.SlashToken &&
+      (!out.length ||
+        /^(?:return|case|=>|[=(:,!;?{[|&])$/.test(out.at(-1).text))
+    )
+      k = scan.reScanSlashToken();
+    if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
+      k = scan.reScanTemplateToken(false);
+      if (k === K.TemplateTail) templates.pop();
+    }
+    if (k === K.TemplateHead) templates.push(stack.length);
+    const t = {
+      text: scan.getTokenText(),
+      start: scan.getTokenPos(),
+      end: scan.getTextPos(),
+      depth: stack.length + templates.length,
+    };
+    if ([K.OpenBraceToken, K.OpenParenToken, K.OpenBracketToken].includes(k))
+      stack.push(t);
+    if (
+      [K.CloseBraceToken, K.CloseParenToken, K.CloseBracketToken].includes(k)
+    ) {
+      const open = stack.pop();
+      if (open) open.close = t;
+    }
+    out.push(t);
+  }
+  return out;
+}
+function fields(body) {
+  const file = ts.createSourceFile(
+    "fields.ts",
+    "interface X {" + body + "}",
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  return file.statements[0].members
+    .filter((m) => m.name && m.type)
+    .map((m) => ({ name: m.name.getText(file), type: m.type.getText(file) }));
+}
+export function route(machine, from, to) {
+  if (!machine?.states.includes(from) || !machine.states.includes(to))
+    return null;
+  const queue = [[from]],
+    seen = new Set([from]);
+  for (const path of queue) {
+    const last = path.at(-1);
+    if (last === to) return path;
+    for (const [a, b] of machine.edges)
+      if (a === last && !seen.has(b)) {
+        seen.add(b);
+        queue.push([...path, b]);
+      }
+  }
+  return null;
+}
+export function analyze({ source }) {
+  const index = ts.computeLineStarts(source);
+  const loc = (pos) => {
+    const { line, character } = ts.computeLineAndCharacterOfPosition(
+      index,
+      pos,
+    );
+    return { line: line + 1, column: character + 1 };
+  };
+  const diagnostics = [],
+    decls = [],
+    edits = [],
+    names = new Map();
+  const err = (d, n, message) =>
+    diagnostics.push({ line: d.line, code: "ON" + n, message });
+  const edit = (a, b, text) =>
+    edits.push({
+      a,
+      b,
+      text: text + (source.slice(a, b).match(/\n/g) ?? []).join(""),
+    });
+  const tt = tokens(source);
+  for (let i = 0; i < tt.length; i++) {
+    const t = tt[i],
+      kind = t.text;
+    if (
+      t.depth ||
+      !forms.test(kind) ||
+      !/^[ \t]*$/.test(
+        source.slice(source.lastIndexOf("\n", t.start - 1) + 1, t.start),
+      )
+    )
+      continue;
+    const name = tt[i + 1]?.text;
+    if (
+      !/^[A-Za-z_$][\w$]*$/.test(name ?? "") ||
+      source.slice(t.end, tt[i + 1].start).includes("\n")
+    )
+      continue;
+    const d = { kind, name, ...loc(t.start), start: t.start };
+    if (names.has(name)) err(d, 1006, "Duplicate declaration " + name);
+    names.set(name, d);
+    decls.push(d);
+    const invalid = () => err(d, 1008, "Malformed " + kind + " " + name);
+    if (kind === "link") {
+      const line = source.slice(t.start).split(/\r?\n/)[0];
+      const m = line.match(
+        /^link\s+\w+\s*:\s*(\w+)\s*->\s*(\w+)\s*\(\s*cardinality\s+(oneToOne|oneToMany|manyToMany)\s*;\s*inverse\s+"(\w+)"\s*\)\s*;?\s*(?:\/\/.*)?$/,
+      );
+      if (!m) {
+        invalid();
+        continue;
+      }
+      const [, src, target, cardinality, inverse] = m;
+      Object.assign(d, { source: src, target, cardinality, inverse });
+      edit(
+        t.start,
+        t.start + line.length,
+        "export const " +
+          name +
+          " = __onto.relation<" +
+          src +
+          ", " +
+          target +
+          ">(" +
+          JSON.stringify({ name, source: src, target, cardinality, inverse }) +
+          ")",
+      );
+      continue;
+    }
+    let open = tt[i + 2];
+    if (kind === "derive" || kind === "action") {
+      if (open?.text !== "(" || !open.close) {
+        invalid();
+        continue;
+      }
+      d.params = source.slice(open.end, open.close.start);
+      d.arg = words(d.params)[0];
+      d.entity = words(d.params)[1];
+      const close = open.close;
+      open = tt.find(
+        (x) => x.start > close.start && x.depth === 0 && x.text === "{",
+      );
+      if (!open) {
+        invalid();
+        continue;
+      }
+      const tail = source.slice(close.end, open.start).trim();
+      if (kind === "derive") {
+        const m = tail.match(/^->\s*(.+)$/s);
+        if (!m) {
+          invalid();
+          continue;
+        }
+        d.result = m[1];
+        edit(t.start, tt[i + 2].start, "export function " + name);
+        edit(close.end, close.end + tailOffset(source, close.end), ": ");
+      } else {
+        const input = d.params.match(
+          /^\s*(\w+)\s*:\s*(\w+)\s*<\s*([\w\s|]+)>\s*(?:,|$)/,
+        );
+        const out = tail.match(
+          /^->\s*(\w+)\s*<\s*(\w+)\s*>\s*(?:!\s*(.+?)\s*)?emits\s+(\w+)$/,
+        );
+        if (!input || !out) {
+          invalid();
+          continue;
+        }
+        Object.assign(d, {
+          from: words(input[3]),
+          dest: out[1],
+          to: out[2],
+          error: out[3] ?? "never",
+          event: out[4],
+          close: close.end,
+        });
+        edit(t.start, tt[i + 2].start, "export function " + name);
+      }
+    }
+    if (open?.text !== "{" || !open.close) {
+      invalid();
+      continue;
+    }
+    const end = open.close;
+    Object.assign(d, {
+      open: open.start,
+      end: end.end,
+      body: source.slice(open.end, end.start),
+    });
+    if (kind === "derive") {
+      const ast = ts.createSourceFile(
+        "expr.ts",
+        d.body,
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      d.calls = [];
+      function walk(node) {
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression))
+          d.calls.push(node.expression.text);
+        ts.forEachChild(node, walk);
+      }
+      walk(ast);
+    }
+    if (kind === "shape" || kind === "event") {
+      d.fields = fields(d.body);
+      edit(t.start, t.end, "export schema");
+    }
+    if (kind === "object") {
+      d.variants = [];
+      for (let j = i + 3; tt[j]?.start < end.start; j++) {
+        const x = tt[j],
+          block = tt[j + 2];
+        if (
+          x.depth === 1 &&
+          x.text === "state" &&
+          block?.text === "{" &&
+          block.close
+        ) {
+          d.variants.push({
+            name: tt[j + 1].text,
+            start: x.start,
+            body: source.slice(block.end, block.close.start),
+          });
+          edit(
+            x.start,
+            tt[j + 1].start,
+            d.variants.length === 1
+              ? "} export data " + name + "Variants { "
+              : "; ",
+          );
+        }
+      }
+      const common = source.slice(open.end, d.variants[0]?.start ?? end.start);
+      d.fields = fields(common);
+      d.id = d.fields.find((f) => f.name === "id")?.type;
+      d.lifecycle = d.fields.find((f) => f.name === "status")?.type;
+      if (!d.id || !/^\w+Id$/.test(d.id))
+        err(d, 1008, "Expected id: " + name + "Id");
+    }
+    if (kind === "lifecycle") {
+      const body = d.body.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+      d.initial = body.match(/\binitial\s+(\w+)/)?.[1];
+      d.states = words(body.match(/\bstates\s*\[([^\]]*)\]/)?.[1] ?? "");
+      d.edges = [];
+      const transitions = body.match(/\btransitions\s*\{([^}]*)\}/)?.[1];
+      if (
+        !d.initial ||
+        !d.states.includes(d.initial) ||
+        transitions === undefined
+      ) {
+        invalid();
+        continue;
+      }
+      for (const edge of transitions
+        .split(/[;\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean)) {
+        const m = edge.match(/^(\w+)\s*->\s*(\w+(?:\s*\|\s*\w+)*)$/);
+        if (!m) {
+          invalid();
+          continue;
+        }
+        for (const target of words(m[2])) {
+          if (!d.states.includes(m[1]) || !d.states.includes(target))
+            err(d, 1007, "Unknown state in " + edge);
+          else d.edges.push([m[1], target]);
+        }
+      }
+      for (const s of d.states)
+        if (!route(d, d.initial, s))
+          err(d, 1002, "Unreachable " + name + "." + s);
+    }
+  }
+  const of = (k) => decls.filter((d) => d.kind === k);
+  const machine = (n) => of("lifecycle").find((x) => x.name === n);
+  const obj = (n) => of("object").find((x) => x.name === n);
+  const aliases = new Set(),
+    ids = new Set();
+  for (const d of of("lifecycle").filter((x) => x.states)) {
+    const defs = d.states
+      .filter((s) => !aliases.has(s) && aliases.add(s))
+      .map((s) => "export type " + s + ' = "' + s + '"; ')
+      .join("");
+    edit(
+      d.start,
+      d.end,
+      defs +
+        "export type " +
+        d.name +
+        " = " +
+        (d.states.join(" | ") || "never"),
+    );
+  }
+  for (const d of of("object").filter((x) => x.id)) {
+    const { name, id, lifecycle, variants } = d;
+    const brand = ids.has(id)
+      ? ""
+      : "export schema " + id + " = brand string; ";
+    ids.add(id);
+    const m = machine(lifecycle);
+    if (lifecycle && !m) err(d, 1007, "Unknown lifecycle " + lifecycle);
+    if (!m?.states) {
+      edit(d.start, d.open, brand + "export schema " + name + " ");
+      continue;
+    }
+    // Keep the status field in the common schema as a string. Narrow it
+    // using the tagged data union at the public type boundary.
+    const status = source.slice(d.open, d.end).match(/\bstatus\s*:\s*(\w+)/);
+    if (!status) {
+      err(d, 1008, "Invalid status");
+      continue;
+    }
+    const pos = d.open + status.index + status[0].length - lifecycle.length;
+    edit(pos, pos + lifecycle.length, "string");
+    edit(d.start, d.open, brand + "export schema " + name + "Fields ");
+    for (const v of variants)
+      if (!m.states.includes(v.name)) err(d, 1007, "Unknown variant " + v.name);
+    const rest = m.states.filter((s) => !variants.some((v) => v.name === s));
+    const data = variants.length
+      ? rest.length
+        ? "; " + rest.join("; ")
+        : ""
+      : "} export data " + name + "Variants { " + rest.join("; ");
+    edit(
+      d.end - 1,
+      d.end,
+      data +
+        " } export type " +
+        name +
+        "<S extends " +
+        lifecycle +
+        " = " +
+        lifecycle +
+        "> = S extends " +
+        lifecycle +
+        " ? " +
+        name +
+        "Fields & {readonly status:S} & Omit<Extract<" +
+        name +
+        "Variants, {_tag:S}>, '_tag'> : never",
+    );
+  }
+  for (const d of of("link"))
+    for (const n of [d.source, d.target])
+      if (n && !obj(n)) err(d, 1003, "Unknown link endpoint " + n);
+  for (const d of of("action").filter((d) => d.from && d.end)) {
+    const { entity, from, to, event, error } = d,
+      m = machine(obj(entity)?.lifecycle);
+    for (const match of d.params.matchAll(/:\s*(\w+)\s*<([\w\s|]+)>/g)) {
+      const life = machine(obj(match[1])?.lifecycle);
+      if (obj(match[1]))
+        for (const s of words(match[2]))
+          if (!life?.states?.includes(s))
+            err(d, 1007, "Unknown state " + match[1] + "<" + s + ">");
+    }
+    if (!m?.states?.includes(to))
+      err(d, 1007, "Unknown destination " + entity + "<" + to + ">");
+    else
+      for (const s of from)
+        if (
+          m.states.includes(s) &&
+          (entity !== d.dest || !m.edges.some(([a, b]) => a === s && b === to))
+        )
+          err(d, 1001, "Illegal transition " + entity + ": " + s + " -> " + to);
+    const ev = of("event").find((x) => x.name === event);
+    if (!ev?.fields) {
+      err(d, 1004, "Undeclared event " + event);
+      continue;
+    }
+    const type = entity + "<" + to + ">";
+    edit(
+      d.close,
+      d.open + 1,
+      " { return __onto.transition<" +
+        entity +
+        "<" +
+        from.join("|") +
+        ">, " +
+        type +
+        ", " +
+        event +
+        ", " +
+        error +
+        ">(" +
+        JSON.stringify(entity) +
+        ", " +
+        d.arg +
+        ", " +
+        JSON.stringify(from) +
+        ", '" +
+        to +
+        "', '" +
+        event +
+        "', (reject): " +
+        type +
+        " => {",
+    );
+    edit(
+      d.end - 1,
+      d.end,
+      "}, next => " +
+        event +
+        ".make({" +
+        ev.fields.map((f) => f.name + ":next." + f.name).join(",") +
+        "})) }",
+    );
+  }
+  const seen = new Set(),
+    active = new Set();
+  function visit(d) {
+    if (active.has(d)) {
+      err(
+        d,
+        1005,
+        "Derive cycle: " + [...active, d].map((x) => x.name).join(" -> "),
+      );
+      return;
+    }
+    if (seen.has(d)) return;
+    seen.add(d);
+    active.add(d);
+    for (const n of d.calls ?? []) {
+      const dep = names.get(n);
+      if (dep?.kind === "derive") visit(dep);
+    }
+    active.delete(d);
+  }
+  of("derive").forEach(visit);
+  const graph = decls.map(
+    ({ start, end, open, close, body, variants, ...d }) => ({
+      ...d,
+      ...(variants
+        ? {
+            variants: variants.map((v) => ({
+              name: v.name,
+              fields: fields(v.body),
+            })),
+          }
+        : {}),
+    }),
+  );
+  if (diagnostics.length) return { code: "", segments: [], diagnostics, graph };
+  if (decls.some((d) => ["action", "link"].includes(d.kind)))
+    edits.unshift({
+      a: decls[0].start,
+      b: decls[0].start,
+      text: 'import * as __onto from "ontovibe"; ',
+    });
+  let code = "",
+    cursor = 0,
+    column = 1;
+  const segments = [];
+  function append(text) {
+    code += text;
+    column = text.includes("\n")
+      ? text.length - text.lastIndexOf("\n")
+      : column + text.length;
+  }
+  for (const { a, b, text } of [
+    ...edits.sort((x, y) => x.a - y.a),
+    { a: source.length, b: source.length, text: "" },
+  ]) {
+    const copy = source.slice(cursor, a);
+    for (const part of copy.matchAll(/[^\n]+|\n/g)) {
+      if (part[0] !== "\n") {
+        const location = loc(cursor + part.index),
+          length = part[0].length;
+        segments.push({
+          source: { ...location, length },
+          lowered: { line: location.line, column, length },
+        });
+      }
+      append(part[0]);
+    }
+    append(text);
+    cursor = b;
+  }
+  return { code, segments, diagnostics, graph };
+}
+function tailOffset(source, start) {
+  return source.slice(start).match(/^\s*->\s*/)[0].length;
+}
+export function lower(input) {
+  const { code, segments, diagnostics } = analyze(input);
+  return { code, segments, diagnostics };
+}

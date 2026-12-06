@@ -1,0 +1,53 @@
+// Amounts are integer cents.
+shape LineItem { sku: string; units: number; cents: number }
+object Customer { id: CustomerId; email: string; tier: string }
+object Order {
+  id: OrderId
+  customerId: CustomerId
+  items: LineItem[]
+  status: OrderStatus
+  state Paid { chargeId: string }
+  state Shipped { chargeId: string; tracking: string }
+  state Delivered { tracking: string; receivedBy: string }
+  state Cancelled { reason: string }
+}
+object Shipment { id: ShipmentId; carrier: string; tracking: string }
+link purchases: Customer -> Order (cardinality oneToMany; inverse "buyer")
+link parcels: Order -> Shipment (cardinality oneToMany; inverse "order")
+lifecycle OrderStatus {
+  initial Draft
+  states [Draft, Paid, Shipped, Delivered, Cancelled]
+  transitions {
+    Draft -> Paid | Cancelled
+    Paid -> Shipped | Cancelled
+    Shipped -> Delivered
+  }
+}
+event OrderPaid { id: OrderId; chargeId: string }
+event OrderShipped { id: OrderId; tracking: string }
+event OrderDelivered { id: OrderId; receivedBy: string }
+event OrderCancelled { id: OrderId; reason: string }
+derive orderTotal(order: Order) -> number {
+  return order.items.reduce((total, item) => total + item.units * item.cents, 0)
+}
+derive customerSpend(customer: Customer, orders: Order[]) -> number {
+  return orders.filter(o => o.customerId === customer.id && o.status !== "Cancelled" && o.status !== "Draft").reduce((n, o) => n + orderTotal(o), 0)
+}
+export type PaymentError = "EmptyOrder" | "MissingCharge"
+action payOrder(order: Order<Draft>, chargeId: string) -> Order<Paid> ! PaymentError emits OrderPaid {
+  if (orderTotal(order) <= 0) return reject("EmptyOrder")
+  if (!chargeId.trim()) return reject("MissingCharge")
+  return { ...order, status: "Paid", chargeId }
+}
+action shipOrder(order: Order<Paid>, tracking: string) -> Order<Shipped> ! "MissingTracking" emits OrderShipped {
+  if (!tracking.trim()) return reject("MissingTracking")
+  return { ...order, status: "Shipped", tracking }
+}
+action deliverOrder(order: Order<Shipped>, receivedBy: string) -> Order<Delivered> emits OrderDelivered {
+  const { chargeId, ...rest } = order
+  return { ...rest, status: "Delivered", receivedBy }
+}
+action cancelOrder(order: Order<Draft | Paid>, reason: string) -> Order<Cancelled> emits OrderCancelled {
+  const { id, customerId, items } = order
+  return { id, customerId, items, status: "Cancelled", reason }
+}
