@@ -129,6 +129,20 @@ export class Repository {
       s.edges.push({ name: link.name, source, target });
     });
   }
+  disconnect<A extends Row, B extends Row>(
+    link: Link<A, B>,
+    a: NoInfer<A["id"]>,
+    b: NoInfer<B["id"]>,
+  ) {
+    return this.tx((s) => {
+      s.edges = s.edges.filter(
+        (e) =>
+          e.name !== link.name ||
+          e.source !== key(link.source, a) ||
+          e.target !== key(link.target, b),
+      );
+    });
+  }
   related<A extends Row, B extends Row>(
     link: Link<A, B>,
     id: NoInfer<A["id"]>,

@@ -36,6 +36,14 @@ function browser(file, graph) {
   const of = (k) => graph.filter((x) => x.kind === k);
   const objects = of("object"),
     links = of("link");
+  if (objects.length === 3) {
+    const center = objects.findIndex(
+      (o) =>
+        links.filter((l) => l.source === o.name || l.target === o.name)
+          .length === 2,
+    );
+    if (center >= 0) objects.splice(1, 0, objects.splice(center, 1)[0]);
+  }
   const title = file.split("/").pop().split(".")[0];
   $("title").textContent =
     {
@@ -86,7 +94,7 @@ function browser(file, graph) {
       '" font-weight="' +
       weight +
       '">' +
-      s +
+      String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;") +
       "</text>"
     );
   }
@@ -142,8 +150,8 @@ function browser(file, graph) {
         b = y + dy * 56,
         c = u - dx * 105,
         d = v - dy * 59;
-      const mid = (a + c) / 2,
-        base = (b + d) / 2;
+      const mid = (a + c) / 2 + (dx === 0 ? 57 : 0),
+        base = (b + d) / 2 + (dx === 0 ? 6 : 0);
       edges +=
         line("M" + a + " " + b + "L" + c + " " + d, "map") +
         box(mid - 43, base - 32, 86, 20, "#f5f8fa", "none") +
@@ -245,7 +253,12 @@ function browser(file, graph) {
       const x = center(a),
         y = center(b),
         direct = y - x === w;
-      const level = 15 + (i % 3) * 24;
+      const level =
+        15 +
+        ((m.states.length -
+          Math.abs(m.states.indexOf(a) - m.states.indexOf(b))) %
+          3) *
+          22;
       flow += line(
         direct
           ? "M" + (x + 59) + " 110H" + (y - 61)
