@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.ontovibe-*/
+*.onto.vibe
+*.sqlite*
