@@ -3,3 +3,4 @@ dist/
 .ontovibe-*/
 *.onto.vibe
 *.sqlite*
+lib/

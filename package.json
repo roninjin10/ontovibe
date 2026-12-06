@@ -12,7 +12,7 @@
     "ontovibe": "./bin/ontovibe.mjs"
   },
   "exports": {
-    ".": "./src/runtime.js",
+    ".": "./lib/runtime.js",
     "./lower": "./src/lower.mjs"
   },
   "files": [
@@ -20,13 +20,15 @@
     "src",
     "examples",
     "SKILL.md",
-    "docs/language.md"
+    "docs/language.md",
+    "lib"
   ],
   "scripts": {
     "check": "node bin/ontovibe.mjs check examples/*.onto",
     "build": "node bin/ontovibe.mjs build examples/*.onto",
     "test": "npm run check && npm run build && tsc --strict --skipLibCheck --module nodenext --target es2023 --noEmit test/consumer.ts && node --test test/*.test.mjs",
-    "evidence": "node test/browser.mjs"
+    "evidence": "node test/browser.mjs",
+    "prepare": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "effect": "4.2.0",
