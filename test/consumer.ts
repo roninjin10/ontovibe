@@ -40,3 +40,10 @@ shipOrder(draft, "tracking");
 const missing: Order<Paid> = { ...draft, status: "Paid" };
 // @ts-expect-error foreign keys must be nominally distinct
 new Repository().connect(purchases, draft.id, draft.customerId);
+
+import { lower, type LowerInput, type LowerOutput } from "ontovibe/lower";
+const input: LowerInput = {
+  fileName: "price.onto",
+  source: "shape Price { cents: number }",
+};
+const projected: LowerOutput = lower(input);

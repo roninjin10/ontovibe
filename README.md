@@ -1,3 +1,116 @@
 # OntoVibe
 
-Operational ontologies and typed state machines on VibeLang 0.0.16 and Effect 4.
+[![CI](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml/badge.svg)](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml)
+
+**Give your operations team a graph they can explore and your engineers state transitions they can typecheck.** A single `.onto` module describes records, relationships, lifecycle rules, actions, projections and events. OntoVibe lowers it line for line to VibeLang 0.0.16 and runs actions on Effect 4.2.0.
+
+![Order fulfillment after payment and shipment, with delivery enabled](docs/evidence/ecommerce-graph.png)
+
+## Run it
+
+Use Node 24 and npm in this checkout.
+
+```sh
+npm ci
+npm test
+node bin/ontovibe.mjs explain examples/ecommerce.onto Order
+node bin/ontovibe.mjs can examples/ecommerce.onto Order Draft Shipped
+```
+
+Open [the order source](examples/ecommerce.onto) alongside `dist/examples/ecommerce.onto.html`. Select a node to inspect its fields. Reset the lifecycle and click **payOrder**, then **shipOrder**. Each step changes the available actions, payload and event trace. The HTML works offline.
+
+To use the CLI in another ESM project, run `npm pack` here and install the resulting tarball with npm in that project. Use `npx ontovibe build orders.onto` and import from `./dist/orders.onto.js`. The [packaging test](test/package.sh) exercises this path.
+
+## Model a fulfillment rule
+
+```ts
+object Order {
+  id: OrderId
+  status: OrderStatus
+  state Paid { chargeId: string }
+  state Shipped { tracking: string }
+}
+lifecycle OrderStatus {
+  initial Draft
+  states [Draft, Paid, Shipped]
+  transitions { Draft -> Paid; Paid -> Shipped }
+}
+event OrderShipped { id: OrderId; tracking: string }
+action shipOrder(order: Order<Paid>, tracking: string) -> Order<Shipped> ! "MissingTracking" emits OrderShipped {
+  if (!tracking.trim()) return reject("MissingTracking")
+  return { id: order.id, status: "Shipped", tracking }
+}
+```
+
+A paid order must carry a charge ID. A draft has no such field. The [negative fixture](test/fixtures/draft.onto#L12) calls `shipOrder(draftOrder)` on line 12. Real `vibe --noEmit` reports TS2345 there. The CLI adds this short explanation.
+
+```text
+test/fixtures/draft.onto(12,11): Expected Order<Paid>, got Order<Draft>
+```
+
+The complete example adds delivery, cancellation, linked customers and shipments, and totals in integer cents.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Draft
+  Draft --> Paid : payOrder
+  Draft --> Cancelled : cancelOrder
+  Paid --> Shipped : shipOrder
+  Paid --> Cancelled : cancelOrder
+  Shipped --> Delivered : deliverOrder
+```
+
+## Query the model
+
+An excerpt from `explain examples/ecommerce.onto Order` shows the relationships and legal next steps.
+
+```text
+Customer -> Order • purchases / buyer (oneToMany)
+Order -> Shipment • parcels / order (oneToMany)
+Initial Draft
+Draft -> Paid • payOrder
+Draft -> Cancelled • cancelOrder
+Paid -> Shipped • shipOrder
+```
+
+Running `can examples/ecommerce.onto Order Draft Shipped` returns the shortest route. Only direct edges can appear in action signatures.
+
+```text
+Reachable • Draft -> Paid -> Shipped
+Draft -> Paid via payOrder
+Paid -> Shipped via shipOrder
+```
+
+| Command | Result |
+| --- | --- |
+| `lower file.onto` | Print VibeLang with original line numbers |
+| `check files...` | Validate graphs and run the pinned Vibe compiler with `--noEmit` |
+| `build files...` | Emit JS, .d.ts, .d.vibe.ts and HTML under dist/ |
+| `graph file.onto` | JSON with declarations and a Mermaid flowchart string |
+| `explain file.onto Entity` | Inspect fields, payloads, links, actions, events and derives |
+| `can file.onto Entity From To` | Find a path and name each action, or exit nonzero |
+| `prompt` | Print the [agent skill](SKILL.md) |
+
+## Explore three domains
+
+| Module | Operational question | Chromium evidence |
+| --- | --- | --- |
+| [E-commerce](examples/ecommerce.onto) | Can a paid order still be cancelled? | [Shipped](docs/evidence/ecommerce-graph.png) |
+| [Freight](examples/logistics.onto) | Which release step follows a customs hold? | [Customs hold](docs/evidence/logistics-graph.png) |
+| [Clinical administration](examples/clinical.onto) | When can staff record a bed assignment? | [Admitted](docs/evidence/clinical-graph.png) |
+
+![Freight operations with a container on customs hold](docs/evidence/logistics-graph.png)
+
+## Verification
+
+`npm test` checks and builds all modules, checks a plain TypeScript consumer, runs negative fixtures, and executes the three workflows against memory and SQLite. A SQLite trigger forces an event insert to fail to verify rollback.
+
+```sh
+npx playwright install --only-shell chromium
+npm run evidence
+bash test/package.sh
+```
+
+Playwright asserts the enabled actions at each state, tests object selection and reset, checks for browser errors and captures the PNGs. [CI](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml) also uploads all three interactive HTML files.
+
+See [Language and runtime](docs/language.md) for the store API, transaction boundaries, compiler contract and limits. Inspired by [Vibe a language](https://github.com/smithersai/vibelang/blob/vibe/docs/user/src/vibelang-features/vibe-a-lang.md) and [VIP-84](https://github.com/smithersai/vibelang/blob/vibe/docs/design/vips/0084-project-file-types.md). [MIT](LICENSE).
