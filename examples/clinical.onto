@@ -1,0 +1,45 @@
+// Fictional administrative workflow. Staff supply all decisions.
+shape Location { ward: string; room: string }
+object WardBed { id: WardBedId; location: Location; available: boolean }
+object OrderSet { id: OrderSetId; title: string; revision: number }
+object PatientEncounter {
+  id: EncounterId
+  chartRef: string
+  arrivedAt: number
+  status: TriageState
+  state Triaged { queue: string; triagedAt: number }
+  state Admitted { bedId: WardBedId; admittedAt: number }
+  state Discharged { closedAt: number }
+}
+link placement: PatientEncounter -> WardBed (cardinality oneToOne; inverse "occupant")
+link requests: PatientEncounter -> OrderSet (cardinality manyToMany; inverse "encounters")
+lifecycle TriageState {
+  initial Arrived
+  states [Arrived, Triaged, Admitted, Discharged]
+  transitions {
+    Arrived -> Triaged
+    Triaged -> Admitted
+    Admitted -> Discharged
+  }
+}
+event Queued { id: EncounterId; queue: string }
+event BedAssigned { id: EncounterId; bedId: WardBedId }
+event VisitClosed { id: EncounterId; closedAt: number }
+derive waitMinutes(visit: PatientEncounter<Triaged>) -> number {
+  return Math.floor((visit.triagedAt - visit.arrivedAt) / 60000)
+}
+derive requestCount(visit: PatientEncounter, sets: OrderSet[]) -> number { return sets.length }
+action triage(visit: PatientEncounter<Arrived>, queue: string, triagedAt: number) -> PatientEncounter<Triaged> ! "InvalidTime" emits Queued {
+  if (triagedAt < visit.arrivedAt) return reject("InvalidTime")
+  return { ...visit, status: "Triaged", queue, triagedAt }
+}
+action admit(visit: PatientEncounter<Triaged>, bed: WardBed, admittedAt: number) -> PatientEncounter<Admitted> ! "Unavailable" emits BedAssigned {
+  if (!bed.available || admittedAt < visit.triagedAt) return reject("Unavailable")
+  const { id, chartRef, arrivedAt } = visit
+  return { id, chartRef, arrivedAt, status: "Admitted", bedId: bed.id, admittedAt }
+}
+action discharge(visit: PatientEncounter<Admitted>, closedAt: number) -> PatientEncounter<Discharged> ! "InvalidTime" emits VisitClosed {
+  if (closedAt < visit.admittedAt) return reject("InvalidTime")
+  const { id, chartRef, arrivedAt } = visit
+  return { id, chartRef, arrivedAt, status: "Discharged", closedAt }
+}

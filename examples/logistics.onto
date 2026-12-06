@@ -1,0 +1,59 @@
+shape GeoCoord { latitude: number; longitude: number }
+object Port { id: PortId; unlocode: string; position: GeoCoord }
+object Vessel { id: VesselId; callsign: string; capacityTEU: number }
+object Manifest { id: ManifestId; billOfLading: string; destination: PortId; declaredKg: number }
+object Container {
+  id: ContainerId
+  seal: string
+  grossKg: number
+  status: ShipmentState
+  state Loaded { vesselId: VesselId }
+  state InTransit { vesselId: VesselId; eta: string }
+  state CustomsHold { inspection: string }
+  state Cleared { releaseCode: string }
+  state Delivered { receipt: string }
+}
+link cargo: Vessel -> Container (cardinality oneToMany; inverse "aboard")
+link documents: Container -> Manifest (cardinality oneToOne; inverse "unit")
+link calls: Vessel -> Port (cardinality manyToMany; inverse "visitors")
+link arrivals: Port -> Manifest (cardinality oneToMany; inverse "destinationPort")
+lifecycle ShipmentState {
+  initial Booked
+  states [Booked, Loaded, InTransit, CustomsHold, Cleared, Delivered]
+  transitions {
+    Booked -> Loaded
+    Loaded -> InTransit
+    InTransit -> CustomsHold | Cleared
+    CustomsHold -> Cleared
+    Cleared -> Delivered
+  }
+}
+event CargoLoaded { id: ContainerId; vesselId: VesselId }
+event Departed { id: ContainerId; eta: string }
+event Inspected { id: ContainerId; inspection: string }
+event Released { id: ContainerId; releaseCode: string }
+event HandedOver { id: ContainerId; receipt: string }
+derive cargoTonnes(unit: Container) -> number { return unit.grossKg / 1000 }
+derive totalTonnes(vessel: Vessel, units: Container[]) -> number {
+  return units.reduce((n, unit) => n + cargoTonnes(unit), 0)
+}
+action load(unit: Container<Booked>, vessel: Vessel) -> Container<Loaded> ! "Overweight" emits CargoLoaded {
+  if (unit.grossKg > 30480) return reject("Overweight")
+  return { ...unit, status: "Loaded", vesselId: vessel.id }
+}
+action depart(unit: Container<Loaded>, eta: string) -> Container<InTransit> emits Departed {
+  return { ...unit, status: "InTransit", eta }
+}
+action inspect(unit: Container<InTransit>, inspection: string) -> Container<CustomsHold> emits Inspected {
+  const { id, seal, grossKg } = unit
+  return { id, seal, grossKg, status: "CustomsHold", inspection }
+}
+action clearCargo(unit: Container<InTransit | CustomsHold>, releaseCode: string) -> Container<Cleared> ! "MissingRelease" emits Released {
+  if (!releaseCode.trim()) return reject("MissingRelease")
+  const { id, seal, grossKg } = unit
+  return { id, seal, grossKg, status: "Cleared", releaseCode }
+}
+action handOver(unit: Container<Cleared>, receipt: string) -> Container<Delivered> emits HandedOver {
+  const { releaseCode, ...rest } = unit
+  return { ...rest, status: "Delivered", receipt }
+}
