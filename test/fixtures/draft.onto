@@ -1,0 +1,12 @@
+object Order {
+  id: OrderId
+  status: Phase
+  state Paid { chargeId: string }
+}
+lifecycle Phase { initial Draft; states [Draft, Paid, Shipped]; transitions { Draft -> Paid; Paid -> Shipped } }
+event ShippedOrder { id: OrderId }
+action shipOrder(order: Order<Paid>) -> Order<Shipped> emits ShippedOrder {
+  return { id: order.id, status: "Shipped" }
+}
+const draftOrder: Order<Draft> = { id: OrderId.make("o"), status: "Draft" }
+shipOrder(draftOrder)

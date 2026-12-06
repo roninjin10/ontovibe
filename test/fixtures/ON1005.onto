@@ -1,0 +1,5 @@
+object Job { id: JobId; status: Phase }
+lifecycle Phase { initial New; states [New, Done]; transitions { New -> Done } }
+event Finished { id: JobId }
+derive a(j: Job) -> number { return b(j) }
+derive b(j: Job) -> number { return a(j) }

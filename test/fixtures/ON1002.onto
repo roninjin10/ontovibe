@@ -1,0 +1,4 @@
+object Job { id: JobId; status: Phase }
+lifecycle Phase { initial New; states [New, Done, Lost]; transitions { New -> Done } }
+event Finished { id: JobId }
+

@@ -1,0 +1,4 @@
+object Job { id: JobId; status: Phase }
+lifecycle Phase { initial New; states [New, Done]; transitions { New -> Done } }
+event Finished { id: JobId }
+action finish(j: Job<New>) -> Job<Done> emits Missing { return { ...j, status: "Done" } }
