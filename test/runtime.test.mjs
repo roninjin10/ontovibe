@@ -1,0 +1,143 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Effect } from "effect";
+import { OntologyStore, memoryLayer, sqliteLayer, Repository } from "ontovibe";
+import * as shop from "../dist/examples/ecommerce.onto.js";
+import * as port from "../dist/examples/logistics.onto.js";
+import * as clinic from "../dist/examples/clinical.onto.js";
+const buyer = { id: "c1", email: "buyer@example.org", tier: "standard" };
+const draft = {
+  id: "o1",
+  customerId: "c1",
+  items: [{ sku: "red", units: 3, cents: 125 }],
+  status: "Draft",
+};
+for (const adapter of ["memory", "sqlite"])
+  test(
+    adapter + " • atomic state and journal, links, guards, all three domains",
+    async (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "onto-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      const file = path.join(root, "store.sqlite");
+      const workflow = Effect.gen(function* () {
+        const db = yield* OntologyStore;
+        yield* db.insert("Customer", buyer);
+        yield* db.insert("Customer", { ...buyer, id: "c2" });
+        yield* db.insert("Order", draft);
+        yield* db.connect(shop.purchases, buyer.id, draft.id);
+        assert.equal(
+          yield* Effect.isFailure(db.connect(shop.purchases, "c2", draft.id)),
+          true,
+        );
+        assert.equal(
+          yield* Effect.isFailure(db.connect(shop.purchases, "404", draft.id)),
+          true,
+        );
+        assert.deepEqual(yield* db.inverse(shop.purchases, draft.id), [buyer]);
+        assert.equal(shop.orderTotal(draft), 375);
+        assert.equal(
+          yield* Effect.flip(shop.payOrder(draft, " ")),
+          "MissingCharge",
+        );
+        assert.deepEqual(yield* db.events(), []);
+        if (adapter === "sqlite") {
+          const second = new DatabaseSync(file);
+          second.exec(
+            "CREATE TRIGGER abort_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'forced failure'); END",
+          );
+          assert.equal(
+            yield* Effect.isFailure(shop.payOrder(draft, "ch")),
+            true,
+          );
+          assert.deepEqual(yield* db.get("Order", "o1"), draft);
+          assert.deepEqual(yield* db.events(), []);
+          second.exec("DROP TRIGGER abort_event");
+          second.close();
+        }
+        const paid = yield* shop.payOrder(draft, "ch");
+        assert.equal(
+          yield* Effect.isFailure(shop.cancelOrder(draft, "stale")),
+          true,
+        );
+        assert.equal(
+          shop.customerSpend(
+            buyer,
+            yield* db.related(shop.purchases, buyer.id),
+          ),
+          375,
+        );
+        const sent = yield* shop.shipOrder(paid, "ZX");
+        const delivered = yield* shop.deliverOrder(sent, "Sam");
+        assert.equal(delivered.status, "Delivered");
+        assert.deepEqual(yield* db.get("Order", "o1"), delivered);
+        assert.deepEqual(
+          (yield* db.events()).map((x) => x.payload),
+          [
+            { id: "o1", chargeId: "ch" },
+            { id: "o1", tracking: "ZX" },
+            { id: "o1", receivedBy: "Sam" },
+          ],
+        );
+        const vessel = { id: "v1", callsign: "PX", capacityTEU: 20 };
+        const booked = yield* db.insert("Container", {
+          id: "u1",
+          seal: "seal",
+          grossKg: 20000,
+          status: "Booked",
+        });
+        const loaded = yield* port.load(booked, vessel);
+        const atSea = yield* port.depart(loaded, "2030-03-30");
+        const held = yield* port.inspect(atSea, "docs");
+        const released = yield* port.clearCargo(held, "R");
+        const done = yield* port.handOver(released, "sig");
+        assert.equal(port.totalTonnes(vessel, [done]), 20);
+        const visit = yield* db.insert("PatientEncounter", {
+          id: "e1",
+          status: "Arrived",
+          chartRef: "A",
+          arrivedAt: 0,
+        });
+        const queued = yield* clinic.triage(visit, "east", 180000);
+        assert.equal(clinic.waitMinutes(queued), 3);
+        const bed = yield* db.insert("WardBed", {
+          id: "b",
+          location: { ward: "east", room: "2" },
+          available: true,
+        });
+        const admitted = yield* clinic.admit(queued, bed, 200000);
+        yield* db.connect(clinic.placement, visit.id, bed.id);
+        assert.deepEqual(yield* db.related(clinic.placement, visit.id), [bed]);
+        assert.equal(
+          (yield* clinic.discharge(admitted, 500000)).status,
+          "Discharged",
+        );
+        assert.equal((yield* db.events()).length, 11);
+      });
+      await Effect.runPromise(
+        workflow.pipe(
+          Effect.provide(
+            adapter === "sqlite" ? sqliteLayer(file) : memoryLayer(),
+          ),
+        ),
+      );
+      if (adapter === "sqlite") {
+        const reopened = new Repository(file);
+        assert.equal(
+          Effect.runSync(reopened.get("Order", "o1")).status,
+          "Delivered",
+        );
+        assert.equal(Effect.runSync(reopened.events()).length, 11);
+        reopened.close();
+        const audit = new DatabaseSync(file);
+        assert.equal(
+          audit.prepare("SELECT COUNT(*) AS n FROM events").get().n,
+          11,
+        );
+        audit.close();
+      }
+    },
+  );
