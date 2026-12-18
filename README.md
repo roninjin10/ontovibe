@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml/badge.svg)](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml)
 
-**Give your operations team a graph they can explore and your engineers state transitions they can typecheck.** A single `.onto` module describes records, relationships, lifecycle rules, actions, projections and events. OntoVibe lowers it line for line to VibeLang 0.0.16 and runs actions on Effect 4.2.0.
+**Give your operations team a graph they can explore and your engineers state transitions they can typecheck.** A single `.onto` module describes records, relationships, lifecycle rules, actions, projections and events. OntoVibe lowers it line for line to VibeLang 0.0.16 and runs actions on Effect 4.2.1.
 
 ![Order fulfillment after payment and shipment, with delivery enabled](docs/evidence/ecommerce-graph.png)
 
 ## Run it
 
-Use Node 24 and npm in this checkout.
+Use Node 26.15.1 and npm in this checkout.
 
 ```sh
 npm ci

@@ -5,7 +5,7 @@ description: Author and verify operational .onto object graphs, typed lifecycle 
 
 # OntoVibe
 
-Start with [the language guide](docs/language.md) and the closest example in `examples/`. Use Node 24 in an ESM project. In this repository run `npm ci`, then use `node bin/ontovibe.mjs` for the commands below. Consumers use the installed `ontovibe` bin.
+Start with [the language guide](docs/language.md) and the closest example in `examples/`. Use Node 26.15.1 in an ESM project. In this repository run `npm ci`, then use `node bin/ontovibe.mjs` for the commands below. Consumers use the installed `ontovibe` bin.
 
 1. Identify the record whose state changes. Give each object a distinct branded string ID ending in Id. Declare reusable shapes and referenced schema values before their use.
 2. Write a lifecycle with a single initial state. List all states, direct edges and terminal outcomes. Put common fields first and `state Name { ... }` payloads last. Confirm reachability with `ontovibe can file.onto Entity From To`.

@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": "github:roninjin10/ontovibe",
   "engines": {
-    "node": ">=24"
+    "node": ">=26.15.1"
   },
   "bin": {
     "ontovibe": "./bin/ontovibe.mjs"
@@ -26,19 +26,19 @@
   "scripts": {
     "check": "node bin/ontovibe.mjs check examples/*.onto",
     "build": "node bin/ontovibe.mjs build examples/*.onto",
-    "test": "npm run check && npm run build && tsc --strict --skipLibCheck --module nodenext --target es2023 --noEmit test/consumer.ts && node --test test/*.test.mjs",
+    "test": "npm run check && npm run build && tsc --ignoreConfig --types node --strict --skipLibCheck --module nodenext --target es2023 --noEmit test/consumer.ts && node --test test/*.test.mjs",
     "evidence": "node test/browser.mjs",
     "prepare": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "vibelang": "0.0.16",
     "vibelang-runtime": "0.0.16",
-    "typescript": "5.9.3"
+    "typescript": "6.0.3"
   },
   "devDependencies": {
-    "playwright": "1.65.2",
-    "prettier": "3.6.2",
-    "@types/node": "24"
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "@types/node": "26.6.12"
   }
 }
