@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
 const installed = "/ms-playwright";
-const fallback =
+const fallback = process.env.CHROMIUM_PATH ||
   fs.existsSync(installed) &&
   fs
     .readdirSync(installed)
@@ -107,6 +107,12 @@ try {
       await page.getByText("cancelOrder", { exact: false }).click();
       assert.equal(await page.locator("#state").innerText(), "Cancelled");
     }
+    await page.setViewportSize({ width: 320, height: 700 });
+    const target = page.getByRole("button", { name: other, exact: true });
+    await target.press("Space");
+    assert.equal(await target.getAttribute("aria-pressed"), "true");
+    assert.ok(await target.evaluate((el) => document.activeElement === el));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.close();
     console.log(name, steps.map((s) => s[0]).join(" -> "));
   }
