@@ -141,3 +141,27 @@ for (const adapter of ["memory", "sqlite"])
       }
     },
   );
+
+test("memory • commit with a lossy payload leaves row and journal untouched", () => {
+  const db = new Repository();
+  Effect.runSync(db.insert("Order", draft));
+  const paid = { ...draft, status: "Paid" };
+  const commit = (payload) =>
+    db.commit("Order", draft, paid, ["Draft"], "Paid", "pay", payload);
+  for (const payload of [
+    { chargeId: undefined },
+    { cents: NaN },
+    { at: new Date(0) },
+  ]) {
+    const error = Effect.runSync(Effect.flip(commit(payload)));
+    assert.equal(error._tag, "StoreError");
+    assert.equal(error.message, "Use JSON-safe plain records");
+    assert.deepEqual(Effect.runSync(db.get("Order", draft.id)), draft);
+    assert.deepEqual(Effect.runSync(db.events()), []);
+  }
+  assert.deepEqual(Effect.runSync(commit({ chargeId: "ch" })), paid);
+  assert.deepEqual(Effect.runSync(db.get("Order", draft.id)), paid);
+  assert.deepEqual(Effect.runSync(db.events()), [
+    { entity: "Order", id: draft.id, name: "pay", payload: { chargeId: "ch" } },
+  ]);
+});
