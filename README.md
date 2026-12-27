@@ -114,3 +114,13 @@ bash test/package.sh
 Playwright asserts the enabled actions at each state, tests object selection and reset, checks for browser errors and captures the PNGs. [CI](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml) also uploads all three interactive HTML files.
 
 See [Language and runtime](docs/language.md) for the store API, transaction boundaries, compiler contract and limits. Inspired by [Vibe a language](https://github.com/smithersai/vibelang/blob/vibe/docs/user/src/vibelang-features/vibe-a-lang.md) and [VIP-84](https://github.com/smithersai/vibelang/blob/vibe/docs/design/vips/0084-project-file-types.md). [MIT](LICENSE).
+
+## Lowering contract
+
+The line-based [VibeLang 0.0.16 dialect types](https://raw.githubusercontent.com/roninjin10/agentvibe/69cec89fc1cc692ca13601af92d3b02a2dbd1a60/src/lowering.d.mts) are shared with AgentVibe. Refresh the exact copy from the repository root with
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/roninjin10/agentvibe/69cec89fc1cc692ca13601af92d3b02a2dbd1a60/src/lowering.d.mts -o src/lowering.d.mts
+```
+
+When upgrading the pin, review the diff and update the SHA-256 in [the lowering test](test/lowering.test.mjs). Run `npm test` to check the copy offline, typecheck the public API and verify source spans.
