@@ -142,6 +142,26 @@ for (const adapter of ["memory", "sqlite"])
     },
   );
 
+test("sqlite • an unopenable path fails with a StoreError", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "onto-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "missing", "store.sqlite");
+  const events = Effect.gen(function* () {
+    const db = yield* OntologyStore;
+    return yield* db.events();
+  });
+  const error = await Effect.runPromise(
+    Effect.flip(events.pipe(Effect.provide(sqliteLayer(file)))),
+  );
+  assert.equal(error._tag, "StoreError");
+  const invalid = path.join(root, "invalid.sqlite");
+  fs.writeFileSync(invalid, "not a database");
+  const schemaError = await Effect.runPromise(
+    Effect.flip(events.pipe(Effect.provide(sqliteLayer(invalid)))),
+  );
+  assert.equal(schemaError._tag, "StoreError");
+});
+
 test("memory • commit with a lossy payload leaves row and journal untouched", () => {
   const db = new Repository();
   Effect.runSync(db.insert("Order", draft));

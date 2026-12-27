@@ -4,9 +4,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 npm pack --silent --pack-destination "$tmp"
 cp examples/ecommerce.onto "$tmp/"
-cp test/consumer.ts "$tmp/"
+sed 's|../dist/examples/|./dist/|' test/consumer.ts > "$tmp/consumer.ts"
 cd "$tmp"
-sed -i 's|../dist/examples/|./dist/|' consumer.ts
 printf '{"private":true,"type":"module"}\n' > package.json
 npm install --no-fund --no-audit ./ontovibe-*.tgz
 node_modules/.bin/ontovibe prompt | grep 'name: ontovibe'

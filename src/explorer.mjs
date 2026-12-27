@@ -79,9 +79,13 @@ function browser(file, graph) {
     " actions";
   const models = new Map();
   let current = objects.find((x) => x.lifecycle) ?? objects[0];
-  function svg(id, h, body) {
+  function svg(id, h, body, width = 900) {
     $(id).innerHTML =
-      '<svg viewBox="0 0 900 ' +
+      '<svg style="min-width:' +
+      (width * 680) / 900 +
+      'px" viewBox="0 0 ' +
+      width +
+      " " +
       h +
       '"><defs><marker id="' +
       id +
@@ -168,15 +172,21 @@ function browser(file, graph) {
         b = y + dy * 56,
         c = u - dx * 105,
         d = v - dy * 59;
-      const mid = (a + c) / 2 + (dx === 0 ? 57 : 0),
-        base = (b + d) / 2 + (dx === 0 ? 6 : 0);
+      const loop = l.source === l.target;
+      const mid = loop ? x - 57 : (a + c) / 2 + (dx === 0 ? 57 : 0),
+        base = loop ? y - 66 : (b + d) / 2 + (dx === 0 ? 6 : 0);
       edges +=
-        line("M" + a + " " + b + "L" + c + " " + d, "map") +
+        line(
+          loop
+            ? `M${x - 30} ${y - 56}V${y - 76}H${x - 84}V${y - 59}`
+            : "M" + a + " " + b + "L" + c + " " + d,
+          "map",
+        ) +
         box(mid - 43, base - 32, 86, 20, "#f5f8fa", "none") +
         text(mid, base - 18, l.name, "#385468", 13, "middle", 600) +
         text(
           mid,
-          base + 20,
+          loop ? y - 61 : base + 20,
           { oneToMany: "1 : N", oneToOne: "1 : 1", manyToMany: "N : N" }[
             l.cardinality
           ],
@@ -270,7 +280,8 @@ function browser(file, graph) {
     $("flow").replaceChildren();
     $("flow").tabIndex = m ? 0 : -1;
     if (!m) return;
-    const w = 900 / m.states.length,
+    const width = Math.max(900, m.states.length * 130),
+      w = width / m.states.length,
       center = (s) => (m.states.indexOf(s) + 0.5) * w;
     let flow = "";
     for (const [i, [a, b]] of m.edges.entries()) {
@@ -305,7 +316,7 @@ function browser(file, graph) {
         ) + text(x, 115, s, active ? "white" : "#334759", 14, "middle", 600);
       if (active) flow += text(x, 158, "CURRENT", "#08735e", 10, "middle", 700);
     }
-    svg("flow", 181, flow);
+    svg("flow", 181, flow, width);
     for (const a of of("action").filter((a) => a.entity === current.name)) {
       const btn = document.createElement("button"),
         dest = document.createElement("span");

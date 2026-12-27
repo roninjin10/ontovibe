@@ -46,13 +46,20 @@ export class Repository {
   private db?: DatabaseSync;
   constructor(path?: string) {
     if (path !== undefined) {
-      const db = (this.db = new DatabaseSync(path));
-      db.exec(
-        "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS ontology(id INTEGER PRIMARY KEY, snapshot TEXT NOT NULL); CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, entry TEXT NOT NULL)",
-      );
-      db.prepare("INSERT OR IGNORE INTO ontology VALUES (1,?)").run(
-        encode(fresh()),
-      );
+      const db = new DatabaseSync(path);
+      try {
+        db.exec(
+          "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS ontology(id INTEGER PRIMARY KEY, snapshot TEXT NOT NULL); CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, entry TEXT NOT NULL)",
+        );
+        db.prepare("INSERT OR IGNORE INTO ontology VALUES (1,?)").run(
+          encode(fresh()),
+        );
+        this.db = db;
+      } catch (error) {
+        // Layer finalization runs only after acquisition succeeded.
+        db.close();
+        throw error;
+      }
     }
   }
   close() {
@@ -204,7 +211,10 @@ export const sqliteLayer = (path: string) =>
   Layer.effect(
     OntologyStore,
     Effect.acquireRelease(
-      Effect.sync(() => new Repository(path)),
+      Effect.try({
+        try: () => new Repository(path),
+        catch: (e) => new StoreError(String(e)),
+      }),
       (r) => Effect.sync(() => r.close()),
     ),
   );

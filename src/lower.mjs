@@ -17,9 +17,11 @@ function tokens(source) {
     templates = [];
   for (let k = scan.scan(); k !== K.EndOfFileToken; k = scan.scan()) {
     if (
-      k === K.SlashToken &&
+      (k === K.SlashToken || k === K.SlashEqualsToken) &&
       (!out.length ||
-        /^(?:return|case|=>|[=(:,!;?{[|&])$/.test(out.at(-1).text))
+        /^(?:return|case|=>|&&|\|\||\?\?|[!=]==?|[=(:,!;?{[|&])$/.test(
+          out.at(-1).text,
+        ))
     )
       k = scan.reScanSlashToken();
     if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
@@ -44,6 +46,14 @@ function tokens(source) {
     out.push(t);
   }
   return out;
+}
+// A brace in type position belongs to a return or error type, not to the body.
+function opensType(tt, n) {
+  const before = tt[n - 1].text;
+  return (
+    /^(?:=>|extends|keyof|[!<,|&?:])$/.test(before) ||
+    (before === ">" && tt[n - 2].text === "-")
+  );
 }
 function fields(body) {
   const file = ts.createSourceFile(
@@ -91,7 +101,16 @@ export function analyze({ source }) {
     edits.push({
       a,
       b,
-      text: text + (source.slice(a, b).match(/\n/g) ?? []).join(""),
+      // A multiline error type copied into a generated transition already
+      // accounts for some of the original signature's line breaks.
+      text:
+        text +
+        "\n".repeat(
+          Math.max(
+            0,
+            source.slice(a, b).split("\n").length - text.split("\n").length,
+          ),
+        ),
     });
   const tt = tokens(source);
   for (let i = 0; i < tt.length; i++) {
@@ -153,7 +172,11 @@ export function analyze({ source }) {
       d.entity = words(d.params)[1];
       const close = open.close;
       open = tt.find(
-        (x) => x.start > close.start && x.depth === 0 && x.text === "{",
+        (x, n) =>
+          x.start > close.start &&
+          x.depth === 0 &&
+          x.text === "{" &&
+          !opensType(tt, n),
       );
       if (!open) {
         invalid();
@@ -174,7 +197,7 @@ export function analyze({ source }) {
           /^\s*(\w+)\s*:\s*(\w+)\s*<\s*([\w\s|]+)>\s*(?:,|$)/,
         );
         const out = tail.match(
-          /^->\s*(\w+)\s*<\s*(\w+)\s*>\s*(?:!\s*(.+?)\s*)?emits\s+(\w+)$/,
+          /^->\s*(\w+)\s*<\s*(\w+)\s*>\s*(?:!\s*(.+?)\s*)?emits\s+(\w+)$/s,
         );
         if (!input || !out || !/^\s*\w+(?:\s*\|\s*\w+)*\s*$/.test(input[3])) {
           invalid();
@@ -228,6 +251,7 @@ export function analyze({ source }) {
         if (
           x.depth === 1 &&
           x.text === "state" &&
+          /^[A-Za-z_$][\w$]*$/.test(tt[j + 1].text) &&
           block?.text === "{" &&
           block.close
         ) {

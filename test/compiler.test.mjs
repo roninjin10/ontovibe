@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
-import { lower } from "ontovibe/lower";
+import { analyze, lower } from "ontovibe/lower";
 const read = (f) => fs.readFileSync(f, "utf8");
 const cli = (...args) =>
   spawnSync(process.execPath, ["bin/ontovibe.mjs", ...args], {
@@ -70,6 +70,95 @@ test("contextual words inside expressions, blocks, templates and comments surviv
     "}",
   ].join("\n");
   assert.equal(lower({ source, fileName: "x.onto" }).code, source);
+});
+test("inline schemas and multiline action errors compile at their original source lines", () => {
+  const fileName = "test/fixtures/inline.onto",
+    source = read(fileName);
+  const r = lower({ fileName, source });
+  assert.deepEqual(r.diagnostics, []);
+  const guard = (code) =>
+    code.split("\n").findIndex((line) => line.includes("if (!tag"));
+  assert.ok(guard(source) > 0);
+  assert.equal(guard(r.code), guard(source));
+  const result = cli("check", fileName);
+  assert.equal(result.status, 0, result.stderr);
+});
+const boxes = [
+  "object Box { id: BoxId; status: Phase }",
+  "lifecycle Phase { initial A; states [A, B]; transitions { A -> B } }",
+  "event Went { id: BoxId }",
+  "",
+].join("\n");
+test("regular expressions after logical and equality operators stay inside the body", () => {
+  for (const op of ["&&", "||", "??", "==", "===", "!=", "!=="])
+    for (const regex of ["/[{]/", '/"/', "/=[{]/"]) {
+      const guard =
+        "if (tag " + op + " " + regex + ".test(tag)) return reject('Bad')";
+      const r = lower({
+        fileName: "x.onto",
+        source:
+          boxes +
+          'action go(box: Box<A>, tag: string) -> Box<B> ! "Bad" emits Went {\n  ' +
+          guard +
+          '\n  return { ...box, status: "B" }\n}',
+      });
+      assert.deepEqual(r.diagnostics, [], op + " " + regex);
+      assert.ok(r.code.includes(guard));
+    }
+});
+test("inline object types in results and errors are not the body", () => {
+  const summary = analyze({
+    fileName: "x.onto",
+    source:
+      "derive summary(o: Order) -> { cents: number } { return { cents: 1 } }",
+  });
+  assert.deepEqual(summary.diagnostics, []);
+  assert.equal(summary.graph[0].result, "{ cents: number }");
+  assert.equal(
+    summary.code,
+    "export function summary(o: Order): { cents: number } { return { cents: 1 } }",
+  );
+  for (const type of [
+    "Array<{ cents: number }>",
+    "Map<string, { cents: number }>",
+    "null | { cents: number }",
+    "{ cents: number } & { units: number }",
+    "() => { cents: number }",
+  ]) {
+    const r = analyze({
+      fileName: "x.onto",
+      source: "derive rows(o: Order) -> " + type + " { return rows(o) }",
+    });
+    assert.deepEqual(
+      r.diagnostics.map((d) => d.code),
+      ["ON1005"],
+      type,
+    );
+    assert.equal(r.graph[0].result, type);
+  }
+  const action = analyze({
+    fileName: "x.onto",
+    source:
+      boxes +
+      'action go(box: Box<A>) -> Box<B> ! { code: string } emits Went { return { ...box, status: "B" } }',
+  });
+  assert.deepEqual(action.diagnostics, []);
+  assert.equal(action.graph.at(-1).error, "{ code: string }");
+  assert.match(action.code, /Went, \{ code: string \}>\(/);
+});
+test("a field named state is not a variant", () => {
+  const source = "object Site { id: SiteId; state: { code: string } }";
+  const r = analyze({ fileName: "x.onto", source });
+  assert.deepEqual(r.diagnostics, []);
+  assert.deepEqual(r.graph[0].variants, []);
+  assert.deepEqual(r.graph[0].fields, [
+    { name: "id", type: "SiteId" },
+    { name: "state", type: "{ code: string }" },
+  ]);
+  assert.equal(
+    r.code,
+    "export schema SiteId = brand string; export schema Site { id: SiteId; state: { code: string } }",
+  );
 });
 test("graph, explain, and multistep reachability agree", () => {
   const f = "examples/ecommerce.onto";

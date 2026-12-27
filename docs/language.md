@@ -99,7 +99,7 @@ const workflow = Effect.gen(function* () {
 console.log(await Effect.runPromise(workflow.pipe(Effect.provide(memoryLayer()))))
 ```
 
-Expect 375 cents and two events. In TypeScript annotate the draft as `shop.Order<shop.Draft>` to preserve its literal state. Use `sqliteLayer("operations.sqlite")` from `ontovibe` for persistence. Provide a single layer around the workflow. The SQLite layer acquires and closes its connection with the Effect scope.
+Expect 375 cents and two events. In TypeScript annotate the draft as `shop.Order<shop.Draft>` to preserve its literal state. Use `sqliteLayer("operations.sqlite")` from `ontovibe` for persistence. Provide a single layer around the workflow. The SQLite layer acquires and closes its connection with the Effect scope. A database that cannot be opened fails the layer with a typed `StoreError`.
 
 Both adapters accept plain JSON-safe records. The memory store copies snapshots. SQLite uses Node's synchronous SQLite API, a JSON snapshot and a separate append-only event table inside `BEGIN IMMEDIATE` for writes. Snapshot cost grows with records and history. This reference store suits small datasets. Benchmark and replace it for high-volume workloads. Use a separate store per ontology. Raw inserts and reads use entity names, so validate untrusted input and enforce initial state at the application boundary. The clinical model is a fictional administrative example with staff-supplied decisions. It has no access controls or medical decision logic.
 

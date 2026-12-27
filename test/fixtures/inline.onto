@@ -1,0 +1,12 @@
+object Site { id: SiteId; state: { code: string } }
+object Box { id: BoxId; status: Phase }
+lifecycle Phase { initial A; states [A, B]; transitions { A -> B } }
+event Went { id: BoxId }
+action go(box: Box<A>, tag: string) -> Box<B> ! {
+  code: string
+} emits Went {
+  if (!tag || /[{]/.test(tag)) return reject({ code: "bad" })
+  return { ...box, status: "B" }
+}
+derive summary(box: Box) -> { cents: number } { return { cents: 1 } }
+derive rows(o: Site) -> Array<{ code: string }> { return [o.state] }

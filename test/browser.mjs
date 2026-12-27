@@ -2,6 +2,8 @@ import { chromium } from "playwright";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
+import { explorer } from "../src/explorer.mjs";
+import { analyze } from "../src/lower.mjs";
 
 const installed = "/ms-playwright";
 const fallback = process.env.CHROMIUM_PATH ||
@@ -116,6 +118,52 @@ try {
     await page.close();
     console.log(name, steps.map((s) => s[0]).join(" -> "));
   }
+  const states = Array.from({ length: 8 }, (_, i) => "S" + (i + 1));
+  const wide = analyze({
+    fileName: "wide.onto",
+    source: [
+      "object Employee { id: EmployeeId; status: Stage }",
+      'link manages: Employee -> Employee (cardinality oneToMany; inverse "manager")',
+      "lifecycle Stage { initial S1; states [" +
+        states.join(", ") +
+        "]; transitions { " +
+        states
+          .slice(1)
+          .map((s, i) => states[i] + " -> " + s)
+          .join("; ") +
+        " } }",
+    ].join("\n"),
+  });
+  assert.deepEqual(wide.diagnostics, []);
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setContent(explorer("wide.onto", wide.graph));
+  const nodes = await page
+    .locator("#flow svg > rect")
+    .evaluateAll((rs) =>
+      rs.map((r) => [r.getBBox().x, r.getBBox().x + r.getBBox().width]),
+    );
+  assert.equal(nodes.length, states.length);
+  for (const [i, [left]] of nodes.slice(1).entries())
+    assert.ok(nodes[i][1] < left, "Overlapping states at " + i);
+  const runs = await page
+    .locator("#flow svg > path")
+    .evaluateAll((ps) =>
+      ps.map(
+        (p) =>
+          p.getPointAtLength(p.getTotalLength()).x - p.getPointAtLength(0).x,
+      ),
+    );
+  assert.equal(runs.length, states.length - 1);
+  assert.ok(runs.every((run) => run > 0));
+  const loop = await page
+    .locator("#map svg > path")
+    .evaluate((p) => ({ length: p.getTotalLength(), top: p.getBBox().y }));
+  const top = await page
+    .locator("#map g[role] rect")
+    .evaluate((r) => r.getBBox().y);
+  assert.ok(loop.length > 0 && loop.top < top);
+  await page.close();
   assert.deepEqual(errors, []);
   console.log("Zero console or page errors");
 } finally {
