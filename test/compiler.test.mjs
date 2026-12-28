@@ -146,6 +146,45 @@ test("inline object types in results and errors are not the body", () => {
   assert.equal(action.graph.at(-1).error, "{ code: string }");
   assert.match(action.code, /Went, \{ code: string \}>\(/);
 });
+test("a derive cannot call itself from a default parameter", () => {
+  const result = analyze({
+    source: "derive total(x: number = total()) -> number { return x }",
+  });
+  assert.deepEqual(result.graph[0].calls, ["total"]);
+  assert.deepEqual(
+    result.diagnostics.map((d) => d.code),
+    ["ON1005"],
+  );
+});
+test("derive calls respect local and parameter shadowing", () => {
+  for (const source of [
+    "derive total(x: number) -> number { const total = (n: number) => n + 1; return total(x) }",
+    "derive total(total: () => number) -> number { return total() }",
+    "derive total(x: number) -> number { return [() => x].map((total) => total())[0] }",
+    "derive total(x: number) -> number { return total(x); function total(n: number) { return n } }",
+  ]) {
+    const r = analyze({ source });
+    assert.deepEqual(r.diagnostics, [], source);
+    assert.deepEqual(r.graph[0].calls, [], source);
+  }
+});
+test("a block-local function only hides a derive inside its block", () => {
+  const r = analyze({
+    source: `derive first(x: number) -> number {
+  if (x > 0) {
+    const second = () => x
+    return second()
+  }
+  return second(x)
+}
+derive second(x: number) -> number { return first(x) }`,
+  });
+  assert.deepEqual(r.graph[0].calls, ["second"]);
+  assert.deepEqual(
+    r.diagnostics.map((d) => d.code),
+    ["ON1005"],
+  );
+});
 test("a field named state is not a variant", () => {
   const source = "object Site { id: SiteId; state: { code: string } }";
   const r = analyze({ fileName: "x.onto", source });

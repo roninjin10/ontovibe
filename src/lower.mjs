@@ -82,6 +82,43 @@ export function route(machine, from, to) {
   }
   return null;
 }
+// Bind the projections together so TypeScript resolves each bare call in
+// its own lexical scope, including parameters and nested function bodies.
+function collectCalls(derives) {
+  if (!derives.length) return;
+  const file = ts.createSourceFile(
+    "derives.ts",
+    derives
+      .map((d) => `export function ${d.name}(${d.params}) {${d.body}}`)
+      .join("\n"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const options = { noLib: true, noResolve: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = (name) => (name === file.fileName ? file : undefined);
+  const checker = ts
+    .createProgram([file.fileName], options, host)
+    .getTypeChecker();
+  const byName = new Map(derives.map((d) => [d.name, d]));
+  for (const fn of file.statements) {
+    if (!ts.isFunctionDeclaration(fn) || !fn.name || !fn.body) continue;
+    const d = byName.get(fn.name.text);
+    if (!d) continue;
+    d.calls = [];
+    function walk(node) {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        const name = node.expression.text;
+        const target =
+          checker.getSymbolAtLocation(node.expression)?.valueDeclaration;
+        if (!byName.has(name) || target?.parent === file) d.calls.push(name);
+      }
+      ts.forEachChild(node, walk);
+    }
+    for (const parameter of fn.parameters) walk(parameter);
+    walk(fn.body);
+  }
+}
 export function analyze({ source }) {
   const index = ts.computeLineStarts(source);
   const loc = (pos) => {
@@ -224,21 +261,6 @@ export function analyze({ source }) {
       end: end.end,
       body: source.slice(open.end, end.start),
     });
-    if (kind === "derive") {
-      const ast = ts.createSourceFile(
-        "expr.ts",
-        d.body,
-        ts.ScriptTarget.Latest,
-        true,
-      );
-      d.calls = [];
-      function walk(node) {
-        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression))
-          d.calls.push(node.expression.text);
-        ts.forEachChild(node, walk);
-      }
-      walk(ast);
-    }
     if (kind === "shape" || kind === "event") {
       d.fields = fields(d.body);
       edit(t.start, t.end, "export schema");
@@ -462,6 +484,7 @@ export function analyze({ source }) {
         "})) }",
     );
   }
+  collectCalls(of("derive").filter((d) => d.end));
   const seen = new Set(),
     active = new Set();
   function visit(d) {

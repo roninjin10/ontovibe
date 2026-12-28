@@ -68,7 +68,7 @@ An **action** takes a state-specific first parameter and returns the same entity
 
 Keep action bodies synchronous and deterministic. Do external I/O separately and pass results in as arguments. An action evaluates its callback and builds the event when the Effect runs. The store compares the supplied source with the current record, checks ID and states, then commits the new value and event together. A failed guard, stale source, invalid destination or failed SQL insert leaves both unchanged. This is optimistic whole-record comparison. Identical records after intervening updates cannot be distinguished. Link edits are separate transactions.
 
-A **derive** is a synchronous projection with an explicit return type. Pass linked rows as additional arguments, as in `customerSpend` in [ecommerce.onto](../examples/ecommerce.onto). The cycle check follows direct calls between named derives in the module. Keep derives pure. Aliases, higher-order dispatch and arbitrary side effects are outside this analysis.
+A **derive** is a synchronous projection with an explicit return type. Pass linked rows as additional arguments, as in `customerSpend` in [ecommerce.onto](../examples/ecommerce.onto). The cycle check follows direct calls between named derives in the module. A parameter or local binding with the same name hides a derive within its scope. Keep derives pure. Aliases, higher-order dispatch and arbitrary side effects are outside this analysis.
 
 ## 4. Run a workflow
 
