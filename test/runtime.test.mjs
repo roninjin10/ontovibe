@@ -46,17 +46,28 @@ for (const adapter of ["memory", "sqlite"])
         assert.deepEqual(yield* db.events(), []);
         if (adapter === "sqlite") {
           const second = new DatabaseSync(file);
-          second.exec(
-            "CREATE TRIGGER abort_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'forced failure'); END",
-          );
-          assert.equal(
-            yield* Effect.isFailure(shop.payOrder(draft, "ch")),
-            true,
-          );
-          assert.deepEqual(yield* db.get("Order", "o1"), draft);
-          assert.deepEqual(yield* db.events(), []);
-          second.exec("DROP TRIGGER abort_event");
-          second.close();
+          try {
+            for (const [operation, failure] of [
+              ["INSERT ON events", "ABORT, 'forced failure'"],
+              ["INSERT ON events", "IGNORE"],
+              ["UPDATE ON ontology", "IGNORE"],
+            ]) {
+              second.exec(
+                `CREATE TRIGGER fail_write BEFORE ${operation} BEGIN SELECT RAISE(${failure}); END`,
+              );
+              const error = yield* Effect.flip(shop.payOrder(draft, "ch"));
+              assert.equal(error._tag, "StoreError");
+              assert.deepEqual(yield* db.get("Order", "o1"), draft);
+              assert.deepEqual(yield* db.events(), []);
+              assert.deepEqual(
+                second.prepare("SELECT entry FROM events").all(),
+                [],
+              );
+              second.exec("DROP TRIGGER fail_write");
+            }
+          } finally {
+            second.close();
+          }
         }
         const paid = yield* shop.payOrder(draft, "ch");
         assert.equal(

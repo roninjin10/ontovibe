@@ -88,6 +88,28 @@ const boxes = [
   "event Went { id: BoxId }",
   "",
 ].join("\n");
+test("action state validation ignores comments and checks parameter types", () => {
+  const check = (param) =>
+    lower({
+      fileName: "x.onto",
+      source:
+        boxes +
+        `action go(box: Box<A>, ${param}) -> Box<B> emits Went { return { id: box.id, status: "B" } }`,
+    });
+  const comment = "/* previous: Box<Ghost> */ tag: string";
+  const valid = check(comment);
+  assert.deepEqual(valid.diagnostics, []);
+  assert.ok(valid.code.includes(comment));
+  for (const param of ["previous: Box<Ghost>", "previous: Box<A | Ghost>"]) {
+    const invalid = check(param);
+    assert.deepEqual(
+      invalid.diagnostics.map((d) => d.code),
+      ["ON1007"],
+    );
+    assert.match(invalid.diagnostics[0].message, /Box<Ghost>/);
+    assert.equal(invalid.code, "");
+  }
+});
 test("regular expressions after logical and equality operators stay inside the body", () => {
   for (const op of ["&&", "||", "??", "==", "===", "!=", "!=="])
     for (const regex of ["/[{]/", '/"/', "/=[{]/"]) {
@@ -155,10 +177,25 @@ test("a derive cannot call itself from a default parameter", () => {
     ["ON1005"],
   );
 });
+test("parenthesized derive calls participate in cycle detection", () => {
+  for (const callee of ["(total)", "((total))"]) {
+    const r = analyze({
+      source: `derive total(x: number) -> number { return ${callee}(x) }`,
+    });
+    assert.deepEqual(r.graph[0].calls, ["total"]);
+    assert.deepEqual(
+      r.diagnostics.map((d) => d.code),
+      ["ON1005"],
+    );
+    assert.equal(r.code, "");
+  }
+});
 test("derive calls respect local and parameter shadowing", () => {
   for (const source of [
     "derive total(x: number) -> number { const total = (n: number) => n + 1; return total(x) }",
     "derive total(total: () => number) -> number { return total() }",
+    "derive total(total: () => number) -> number { return (total)() }",
+    "derive total(x: number) -> number { const total = (n: number) => n; return ((total))(x) }",
     "derive total(x: number) -> number { return [() => x].map((total) => total())[0] }",
     "derive total(x: number) -> number { return total(x); function total(n: number) { return n } }",
   ]) {

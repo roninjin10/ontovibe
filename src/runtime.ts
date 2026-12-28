@@ -30,6 +30,14 @@ type Edge = { name: string; source: string; target: string };
 type Snapshot = { rows: Record<string, Row>; edges: Edge[]; events: Entry[] };
 const fresh = (): Snapshot => ({ rows: {}, edges: [], events: [] });
 const key = (name: string, id: string) => JSON.stringify([name, id]);
+function edgesFor(s: Snapshot, link: Link<Row, Row>) {
+  return s.edges.filter(
+    (e) =>
+      e.name === link.name &&
+      JSON.parse(e.source)[0] === link.source &&
+      JSON.parse(e.target)[0] === link.target,
+  );
+}
 function requireRow(s: Snapshot, k: string) {
   const row = s.rows[k];
   if (!row) throw new StoreError("Missing record " + k);
@@ -84,11 +92,18 @@ export class Repository {
           if (write) {
             const json = encode(s);
             if (db) {
-              db.prepare("UPDATE ontology SET snapshot=? WHERE id=1").run(json);
-              for (const entry of s.events.slice(start))
-                db.prepare("INSERT INTO events(entry) VALUES (?)").run(
-                  encode(entry),
-                );
+              const update = db
+                .prepare("UPDATE ontology SET snapshot=? WHERE id=1")
+                .run(json);
+              if (update.changes !== 1)
+                throw new StoreError("Expected one snapshot update");
+              for (const entry of s.events.slice(start)) {
+                const insert = db
+                  .prepare("INSERT INTO events(entry) VALUES (?)")
+                  .run(encode(entry));
+                if (insert.changes !== 1)
+                  throw new StoreError("Expected one event insert");
+              }
             } else this.state = JSON.parse(json);
           }
           db?.exec("COMMIT");
@@ -125,7 +140,7 @@ export class Repository {
         target = key(link.target, b);
       requireRow(s, source);
       requireRow(s, target);
-      for (const e of s.edges.filter((e) => e.name === link.name)) {
+      for (const e of edgesFor(s, link)) {
         if (e.source === source && e.target === target) return;
         if (
           (link.cardinality !== "manyToMany" && e.target === target) ||
@@ -156,10 +171,8 @@ export class Repository {
   ) {
     return this.tx(
       (s) =>
-        s.edges
-          .filter(
-            (e) => e.name === link.name && e.source === key(link.source, id),
-          )
+        edgesFor(s, link)
+          .filter((e) => e.source === key(link.source, id))
           .map((e) => requireRow(s, e.target) as B),
       false,
     );
@@ -170,10 +183,8 @@ export class Repository {
   ) {
     return this.tx(
       (s) =>
-        s.edges
-          .filter(
-            (e) => e.name === link.name && e.target === key(link.target, id),
-          )
+        edgesFor(s, link)
+          .filter((e) => e.target === key(link.target, id))
           .map((e) => requireRow(s, e.source) as A),
       false,
     );

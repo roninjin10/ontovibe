@@ -66,6 +66,28 @@ function fields(body) {
     .filter((m) => m.name && m.type)
     .map((m) => ({ name: m.name.getText(file), type: m.type.getText(file) }));
 }
+function parameterStates(params) {
+  const file = ts.createSourceFile(
+    "params.ts",
+    `function action(${params}) {}`,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const refs = [];
+  function visit(node) {
+    if (ts.isTypeReferenceNode(node) && node.typeArguments?.length === 1) {
+      const [arg] = node.typeArguments;
+      const states = ts.isUnionTypeNode(arg) ? arg.types : [arg];
+      for (const state of states) {
+        const name = state.getText(file);
+        if (/^\w+$/.test(name)) refs.push([node.typeName.getText(file), name]);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  for (const p of file.statements[0].parameters) if (p.type) visit(p.type);
+  return refs;
+}
 export function route(machine, from, to) {
   if (!machine?.states.includes(from) || !machine.states.includes(to))
     return null;
@@ -107,12 +129,14 @@ function collectCalls(derives) {
     if (!d) continue;
     d.calls = [];
     function walk(node) {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-        const name = node.expression.text;
-        const target = checker.getSymbolAtLocation(
-          node.expression,
-        )?.valueDeclaration;
-        if (!byName.has(name) || target?.parent === file) d.calls.push(name);
+      if (ts.isCallExpression(node)) {
+        let callee = node.expression;
+        while (ts.isParenthesizedExpression(callee)) callee = callee.expression;
+        if (ts.isIdentifier(callee)) {
+          const name = callee.text;
+          const target = checker.getSymbolAtLocation(callee)?.valueDeclaration;
+          if (!byName.has(name) || target?.parent === file) d.calls.push(name);
+        }
       }
       ts.forEachChild(node, walk);
     }
@@ -367,6 +391,8 @@ export function analyze({ source }) {
     ids.add(id);
     const m = machine(lifecycle);
     if (lifecycle && !m) err(d, 1007, "Unknown lifecycle " + lifecycle);
+    if (!lifecycle && variants.length)
+      err(d, 1008, "State variants require a lifecycle on " + name);
     if (!m?.states) {
       edit(d.start, d.open, brand + "export schema " + name + " ");
       continue;
@@ -426,12 +452,10 @@ export function analyze({ source }) {
   for (const d of of("action").filter((d) => d.from && d.end)) {
     const { entity, from, to, event, error } = d,
       m = machine(obj(entity)?.lifecycle);
-    for (const match of d.params.matchAll(/:\s*(\w+)\s*<([\w\s|]+)>/g)) {
-      const life = machine(obj(match[1])?.lifecycle);
-      if (obj(match[1]))
-        for (const s of words(match[2]))
-          if (!life?.states?.includes(s))
-            err(d, 1007, "Unknown state " + match[1] + "<" + s + ">");
+    for (const [name, state] of parameterStates(d.params)) {
+      const object = obj(name);
+      if (object && !machine(object.lifecycle)?.states?.includes(state))
+        err(d, 1007, "Unknown state " + name + "<" + state + ">");
     }
     if (!m?.states?.includes(to))
       err(d, 1007, "Unknown destination " + entity + "<" + to + ">");

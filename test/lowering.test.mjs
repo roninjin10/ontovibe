@@ -43,6 +43,7 @@ test("malformed declarations report the source line without partial output", () 
     "action go(box: Box<A | >) -> Box<B> emits Went {}",
     "action go(box: Box<A>) -> Box<B> {}",
     "object Item { id: ItemId",
+    "object Box { id: BoxId; state Paid { chargeId: string } }",
     "lifecycle Phase { initial B; states [A]; transitions {} }",
     "lifecycle Phase { initial A; states [A]; transitions { A -> } }",
   ]) {
