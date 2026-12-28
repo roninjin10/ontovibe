@@ -129,6 +129,10 @@ function compile(modules) {
 function main() {
   if (cmd === "prompt")
     return log(read(new URL("../SKILL.md", import.meta.url)));
+  if (cmd === "can" && args.length < 4)
+    throw Error("ontovibe can FILE.onto Entity From To");
+  if (cmd === "explain" && args.length < 2)
+    throw Error("ontovibe explain FILE.onto Entity");
   if (
     !["check", "build", "lower", "graph", "explain", "can"].includes(cmd) ||
     !args.length

@@ -29,7 +29,6 @@ test("exact line, not a graph diagnostic: shipOrder(draftOrder)", () => {
       .split("\n")
       .findIndex((s) => s.startsWith("shipOrder(")) + 1;
   const r = cli("check", file);
-  console.log(r.stderr);
   assert.equal(r.status, 1);
   assert.ok(r.stderr.includes(file + "(" + line + ","));
   assert.match(r.stderr, /TS2345/);
@@ -199,6 +198,39 @@ test("a field named state is not a variant", () => {
     "export schema SiteId = brand string; export schema Site { id: SiteId; state: { code: string } }",
   );
 });
+test("incomplete graph queries report the missing arguments", () => {
+  const file = "examples/ecommerce.onto";
+  for (const [args, usage] of [
+    [["can", file, "Order", "Draft"], "can FILE.onto Entity From To"],
+    [["explain", file], "explain FILE.onto Entity"],
+  ]) {
+    const result = cli(...args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr.trim(), "ontovibe " + usage);
+  }
+});
+
+test("a direct transition names the action and rejects unknown objects", () => {
+  const file = "examples/ecommerce.onto";
+  const direct = cli("can", file, "Order", "Paid", "Shipped");
+  assert.equal(direct.status, 0, direct.stderr);
+  assert.equal(
+    direct.stdout.trim(),
+    "Direct • Paid -> Shipped\nPaid -> Shipped via shipOrder",
+  );
+  const missing = cli("explain", file, "Receipt");
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Unknown object Receipt/);
+});
+
+test("lower and prompt print the source projection and the bundled guide", () => {
+  const fileName = "test/fixtures/inline.onto";
+  const source = read(fileName);
+  assert.equal(cli("lower", fileName).stdout, lower({ fileName, source }).code);
+  assert.equal(cli("prompt").stdout.trimEnd(), read("SKILL.md").trimEnd());
+});
+
 test("graph, explain, and multistep reachability agree", () => {
   const f = "examples/ecommerce.onto";
   const r = JSON.parse(cli("graph", f).stdout);

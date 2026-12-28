@@ -109,8 +109,9 @@ function collectCalls(derives) {
     function walk(node) {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
         const name = node.expression.text;
-        const target =
-          checker.getSymbolAtLocation(node.expression)?.valueDeclaration;
+        const target = checker.getSymbolAtLocation(
+          node.expression,
+        )?.valueDeclaration;
         if (!byName.has(name) || target?.parent === file) d.calls.push(name);
       }
       ts.forEachChild(node, walk);
