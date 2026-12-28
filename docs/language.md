@@ -127,3 +127,10 @@ Use files below the working directory in a writable Node ESM project. The CLI ex
 | ON1008 | Correct malformed syntax, identity or cardinality. |
 
 [Negative fixtures](../test/fixtures) isolate graph checks from the TS2345 call-site failure. [Runtime tests](../test/runtime.test.mjs) cover rollback and stale input. [Browser tests](../test/browser.mjs) check the same state graph through the generated HTML.
+
+## Tested diagnostic
+
+<!-- smithers:examples -->
+- A job cannot move from Done to New without a declared transition. The compiler reports `ON1001`. [Test](../test/docs.test.mjs#L23)
+<!-- tests e442e63d1a386b1a56a94d892bd82214df3270a15dff95c494c09f378e9c57c4 -->
+<!-- /smithers:examples -->

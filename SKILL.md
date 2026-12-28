@@ -15,3 +15,9 @@ Start with [the language guide](docs/language.md) and the closest example in `ex
 6. Run `ontovibe explain file.onto Entity` and `ontovibe build file.onto`. Import the generated .onto.js from TypeScript and provide one OntologyStore layer for the workflow. Test successful and denied paths, stale records, event payloads and rollback.
 7. Open the generated HTML. Inspect each entity and simulate every branch. Never use live customer or patient records for screenshots. For repository changes run `npm test`, `npm run evidence` with Chromium installed, and `bash test/package.sh`.
 
+## Tested diagnostic
+
+<!-- smithers:examples -->
+- A job cannot move from Done to New without a declared transition. The compiler reports `ON1001`. [Test](test/docs.test.mjs#L23)
+<!-- tests e442e63d1a386b1a56a94d892bd82214df3270a15dff95c494c09f378e9c57c4 -->
+<!-- /smithers:examples -->

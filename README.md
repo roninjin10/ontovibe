@@ -124,3 +124,12 @@ curl -fsSL https://raw.githubusercontent.com/roninjin10/agentvibe/69cec89fc1cc69
 ```
 
 When upgrading the pin, review the diff and update the SHA-256 in [the lowering test](test/lowering.test.mjs). Run `npm test` to check the copy offline, typecheck the public API and verify source spans.
+
+## Tested diagnostic
+
+<!-- smithers:examples -->
+- A job cannot move from Done to New without a declared transition. The compiler reports `ON1001`. [Test](test/docs.test.mjs#L23)
+<!-- tests e442e63d1a386b1a56a94d892bd82214df3270a15dff95c494c09f378e9c57c4 -->
+<!-- /smithers:examples -->
+
+[Refresh this example](https://github.com/smithersai/action/blob/95e3ad4ecaf677af14df86ef0fbb9805ea0f3a03/docs/README.md) after changing the test.
