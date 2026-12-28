@@ -106,6 +106,23 @@ try {
     assert.equal(await page.locator("#state").innerText(), steps[0][0]);
     assert.equal(await page.locator("#history").innerText(), "No events yet");
     if (name === "ecommerce") {
+      await page.locator("#flow").focus();
+      await page.keyboard.press("Tab");
+      for (const [action, key, state] of [
+        ["payOrder", "Enter", "Paid"],
+        ["shipOrder", "Space", "Shipped"],
+        ["deliverOrder", "Enter", "Delivered"],
+      ]) {
+        assert.equal(
+          await page.locator(":focus").evaluate((el) => el.firstChild.textContent),
+          action,
+        );
+        await page.keyboard.press(key);
+        assert.equal(await page.getByRole("status").innerText(), state);
+      }
+      assert.equal(await page.locator(":focus").getAttribute("id"), "reset");
+      await page.keyboard.press("Space");
+      assert.equal(await page.getByRole("status").innerText(), "Draft");
       await page.getByText("cancelOrder", { exact: false }).click();
       assert.equal(await page.locator("#state").innerText(), "Cancelled");
     }

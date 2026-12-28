@@ -323,10 +323,12 @@ function browser(file, graph) {
       dest.textContent = "→ " + a.to;
       btn.append(a.name, dest);
       btn.disabled = !a.from.includes(state);
-      btn.onclick = () => {
+      btn.onclick = (event) => {
         model.state = a.to;
         model.events.push(a.event);
         render();
+        if (event.detail === 0)
+          ($("actions").querySelector("button:enabled") ?? $("reset")).focus();
       };
       $("actions").append(btn);
     }

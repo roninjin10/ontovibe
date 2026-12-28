@@ -17,7 +17,7 @@ node bin/ontovibe.mjs explain examples/ecommerce.onto Order
 node bin/ontovibe.mjs can examples/ecommerce.onto Order Draft Shipped
 ```
 
-Open [the order source](examples/ecommerce.onto) alongside `dist/examples/ecommerce.onto.html`. Select a node to inspect its fields. Reset the lifecycle and click **payOrder**, then **shipOrder**. Each step changes the available actions, payload and event trace. The HTML works offline.
+Open [the order source](examples/ecommerce.onto) alongside `dist/examples/ecommerce.onto.html`. Select **Order** to inspect its fields. Tab to **payOrder** and press Enter. Focus moves to **shipOrder**. Press Space to ship, then Enter to deliver. Each step updates the available actions, payload and event trace. After delivery, focus returns to **Reset**. The HTML works offline.
 
 To use the CLI in another ESM project, run `npm pack` here and install the resulting tarball with npm in that project. Use `npx ontovibe build orders.onto` and import from `./dist/orders.onto.js`. The [packaging test](test/package.sh) exercises this path.
 
