@@ -1,4 +1,4 @@
-import ts from "typescript";
+import { ts } from "./typescript.cjs";
 const K = ts.SyntaxKind;
 const words = (s) => s.match(/[A-Za-z_$][\w$]*/g) ?? [];
 const forms = /^(object|shape|link|lifecycle|action|derive|event)$/;

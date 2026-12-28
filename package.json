@@ -24,6 +24,7 @@
     "lib"
   ],
   "scripts": {
+    "bench": "node bench/lower.mjs",
     "check": "node bin/ontovibe.mjs check examples/*.onto",
     "build": "node bin/ontovibe.mjs build examples/*.onto",
     "test": "npm run check && npm run build && tsc --ignoreConfig --types node --strict --skipLibCheck --module nodenext --target es2023 --noEmit test/consumer.ts test/lowering-consumer.ts && node --test test/*.test.mjs",
