@@ -18,6 +18,6 @@ Start with [the language guide](docs/language.md) and the closest example in `ex
 ## Tested diagnostic
 
 <!-- smithers:examples -->
-- A job cannot move from Done to New without a declared transition. The compiler reports `ON1001`. [Test](test/docs.test.mjs#L23)
+- A job cannot move from Done to New without a declared transition. The compiler reports `ON1001`. [Test](https://github.com/roninjin10/ontovibe/blob/main/test/docs.test.mjs#L23)
 <!-- tests e442e63d1a386b1a56a94d892bd82214df3270a15dff95c494c09f378e9c57c4 -->
 <!-- /smithers:examples -->

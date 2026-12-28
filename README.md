@@ -128,8 +128,8 @@ When upgrading the pin, review the diff and update the SHA-256 in [the lowering 
 ## Tested diagnostic
 
 <!-- smithers:examples -->
-- A job cannot move from Done to New without a declared transition. The compiler reports `ON1001`. [Test](test/docs.test.mjs#L23)
+- A job cannot move from Done to New without a declared transition. The compiler reports `ON1001`. [Test](https://github.com/roninjin10/ontovibe/blob/main/test/docs.test.mjs#L23)
 <!-- tests e442e63d1a386b1a56a94d892bd82214df3270a15dff95c494c09f378e9c57c4 -->
 <!-- /smithers:examples -->
 
-[Refresh this example](https://github.com/smithersai/action/blob/95e3ad4ecaf677af14df86ef0fbb9805ea0f3a03/docs/README.md) after changing the test.
+[Refresh this example](https://github.com/smithersai/action/blob/40d0826e9f0fab38e189aa64ab8fa6a25af23303/docs/README.md) after changing the test.
