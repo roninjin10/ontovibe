@@ -109,7 +109,8 @@ export class Repository {
           db?.exec("COMMIT");
           return result;
         } catch (e) {
-          db?.exec("ROLLBACK");
+          // A trigger using RAISE(ROLLBACK) has already ended the transaction.
+          if (db?.isTransaction) db.exec("ROLLBACK");
           throw e;
         }
       },

@@ -49,6 +49,7 @@ for (const adapter of ["memory", "sqlite"])
           try {
             for (const [operation, failure] of [
               ["INSERT ON events", "ABORT, 'forced failure'"],
+              ["INSERT ON events", "ROLLBACK, 'forced rollback'"],
               ["INSERT ON events", "IGNORE"],
               ["UPDATE ON ontology", "IGNORE"],
             ]) {
@@ -57,6 +58,8 @@ for (const adapter of ["memory", "sqlite"])
               );
               const error = yield* Effect.flip(shop.payOrder(draft, "ch"));
               assert.equal(error._tag, "StoreError");
+              if (failure.startsWith("ROLLBACK"))
+                assert.match(error.message, /forced rollback/);
               assert.deepEqual(yield* db.get("Order", "o1"), draft);
               assert.deepEqual(yield* db.events(), []);
               assert.deepEqual(
