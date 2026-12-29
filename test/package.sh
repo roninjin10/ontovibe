@@ -2,7 +2,11 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-npm pack --silent --pack-destination "$tmp"
+case $# in
+  0) npm pack --silent --pack-destination "$tmp" ;;
+  1) cp "$1" "$tmp/ontovibe-candidate.tgz" ;;
+  *) echo "Usage: bash test/package.sh [package.tgz]" >&2; exit 2 ;;
+esac
 cp examples/ecommerce.onto "$tmp/"
 sed 's|../dist/examples/|./dist/|' test/consumer.ts > "$tmp/consumer.ts"
 cd "$tmp"

@@ -111,7 +111,9 @@ npm run evidence
 bash test/package.sh
 ```
 
-Playwright asserts the enabled actions at each state, tests object selection and reset, checks for browser errors and captures the PNGs. [CI](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml) also uploads all three interactive HTML files.
+Playwright asserts the enabled actions at each state, tests object selection and reset, checks for browser errors and captures the PNGs. [CI](https://github.com/roninjin10/ontovibe/actions/workflows/ci.yml) checks for a fresh screenshot and a nonempty interactive HTML file for each example before uploading them.
+
+The publish workflow tests the same tarball it passes to npm. To check an existing archive without repacking, run `bash test/package.sh ./ontovibe-0.1.0.tgz` from the repository root. The test installs it in a temporary consumer project, builds the e-commerce example, checks its types and runs the compiled code.
 
 See [Language and runtime](docs/language.md) for the store API, transaction boundaries, compiler contract and limits. Inspired by [Vibe a language](https://github.com/smithersai/vibelang/blob/vibe/docs/user/src/vibelang-features/vibe-a-lang.md) and [VIP-84](https://github.com/smithersai/vibelang/blob/vibe/docs/design/vips/0084-project-file-types.md). [MIT](LICENSE).
 

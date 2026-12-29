@@ -19,10 +19,18 @@ jobs:
       - run: npm test
       - run: bash test/package.sh
       - run: npx playwright install --with-deps --only-shell chromium
-      - run: npm run evidence
+      - name: Verify fresh screenshots and interactive examples
+        run: |
+          rm -f docs/evidence/{clinical,ecommerce,logistics}-graph.png
+          npm run evidence
+          for example in clinical ecommerce logistics; do
+            test -s "docs/evidence/$example-graph.png"
+            test -s "dist/examples/$example.onto.html"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ontology-explorers
+          if-no-files-found: error
           path: |
             docs/evidence/*.png
             dist/examples/*.html
