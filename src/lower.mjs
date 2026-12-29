@@ -15,14 +15,13 @@ function tokens(source) {
   const out = [],
     stack = [],
     templates = [];
+  // operand: the last token ends an expression, so a slash after it divides.
+  // control: the last token is a keyword whose parens form a statement header.
+  let previous = K.Unknown,
+    operand = false,
+    control = K.Unknown;
   for (let k = scan.scan(); k !== K.EndOfFileToken; k = scan.scan()) {
-    if (
-      (k === K.SlashToken || k === K.SlashEqualsToken) &&
-      (!out.length ||
-        /^(?:return|case|=>|&&|\|\||\?\?|[!=]==?|[=(:,!;?{[|&])$/.test(
-          out.at(-1).text,
-        ))
-    )
+    if ((k === K.SlashToken || k === K.SlashEqualsToken) && !operand)
       k = scan.reScanSlashToken();
     if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
       k = scan.reScanTemplateToken(false);
@@ -35,14 +34,53 @@ function tokens(source) {
       end: scan.getTextPos(),
       depth: stack.length + templates.length,
     };
-    if ([K.OpenBraceToken, K.OpenParenToken, K.OpenBracketToken].includes(k))
+    let header = false;
+    if ([K.OpenBraceToken, K.OpenParenToken, K.OpenBracketToken].includes(k)) {
+      if (control && k === K.OpenParenToken) t.header = control;
       stack.push(t);
+    }
     if (
       [K.CloseBraceToken, K.CloseParenToken, K.CloseBracketToken].includes(k)
     ) {
       const open = stack.pop();
-      if (open) open.close = t;
+      if (open) {
+        open.close = t;
+        header = open.header;
+      }
     }
+    // Keywords after a dot are plain names: `o.in / 2`, `o?.if(1) / 2`.
+    const property = previous === K.DotToken || previous === K.QuestionDotToken;
+    // Only the separator of a for-of loop starts its iterable expression.
+    if (
+      k === K.OfKeyword &&
+      stack.at(-1)?.header === K.ForKeyword &&
+      operand &&
+      !property &&
+      ![K.ConstKeyword, K.LetKeyword, K.VarKeyword].includes(previous)
+    )
+      operand = false;
+    else if (k === K.ExclamationToken)
+      // Postfix `a!` stays on its operand's line; after a block, `!` is prefix.
+      operand =
+        operand &&
+        previous !== K.CloseBraceToken &&
+        !scan.hasPrecedingLineBreak();
+    else if (k >= K.FirstPunctuation && k <= K.LastPunctuation)
+      // `if (x) /re/` starts a statement, but `f(x) / 2` divides.
+      operand = !header && /^(?:[)\]}]|\+\+|--)$/.test(t.text);
+    else
+      operand =
+        k !== K.TemplateHead &&
+        k !== K.TemplateMiddle &&
+        (property ||
+          !/^(?:return|case|else|default|do|typeof|void|delete|in|instanceof|throw|await|yield)$/.test(
+            t.text,
+          ));
+    // `for await (` is still a loop header.
+    if (control !== K.ForKeyword || k !== K.AwaitKeyword)
+      control =
+        !property && /^(?:if|while|for|with)$/.test(t.text) ? k : K.Unknown;
+    previous = k;
     out.push(t);
   }
   return out;
