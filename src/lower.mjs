@@ -3,9 +3,27 @@ const K = ts.SyntaxKind;
 const words = (s) => s.match(/[A-Za-z_$][\w$]*/g) ?? [];
 const forms = /^(object|shape|link|lifecycle|action|derive|event)$/;
 
+// A slash after } can start a statement or divide an object. After >
+// it can follow a comparison or a type assertion. Ask the TypeScript
+// parser once per source, and only if we encounter an ambiguous slash.
+function regexOffsets(source) {
+  const file = ts.createSourceFile("input.ts", source, ts.ScriptTarget.Latest);
+  const offsets = new Set();
+  const pending = [file];
+  while (pending.length) {
+    const node = pending.pop();
+    if (ts.isRegularExpressionLiteral(node)) offsets.add(node.getStart(file));
+    else ts.forEachChild(node, (child) => {
+      pending.push(child);
+    });
+  }
+  return offsets;
+}
+
 // Scan only declaration boundaries. Strings, template spans, comments and
 // regular expressions must never introduce a form or close its body.
 function tokens(source) {
+  let regexes;
   const scan = ts.createScanner(
     ts.ScriptTarget.Latest,
     true,
@@ -21,8 +39,13 @@ function tokens(source) {
     operand = false,
     control = K.Unknown;
   for (let k = scan.scan(); k !== K.EndOfFileToken; k = scan.scan()) {
-    if ((k === K.SlashToken || k === K.SlashEqualsToken) && !operand)
-      k = scan.reScanSlashToken();
+    if (k === K.SlashToken || k === K.SlashEqualsToken) {
+      const ambiguous = previous === K.CloseBraceToken || previous === K.GreaterThanToken;
+      const startsRegex = ambiguous
+        ? (regexes ??= regexOffsets(source)).has(scan.getTokenPos())
+        : !operand;
+      if (startsRegex) k = scan.reScanSlashToken();
+    }
     if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
       k = scan.reScanTemplateToken(false);
       if (k === K.TemplateTail) templates.pop();
